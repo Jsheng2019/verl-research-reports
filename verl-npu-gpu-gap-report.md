@@ -161,6 +161,86 @@ NPU 侧的 vLLM 版本即 vllm-ascend 的版本，两个版本号相同。v0.10.
 - **NPU 不走 uv 是上游有意的设计**。`docs/start/install.rst:60` 写明 Ascend NPU 不在 uv 工作流内。`tests/special_sanity/check_uv_gpu_only.py` 要求 NPU 专用脚本不得调用 uv，理由是锁文件只解析 CUDA 后端。
 - **release 镜像每天重建**。v0.10.0 的版本固定镜像也在每日定时任务中重建（`docker-build-ascend-a3.yml:134-139`），而其中的 vllm-ascend 仍按分支克隆，所以同一个标签的镜像内容可能随重建而变化。〔推断〕
 
+**实例**
+
+- **GPU 侧的依赖升级在 PR 里得到完整测试。** 18 个 GPU 及通用测试工作流的路径规则包含 `uv.lock` 和 `pyproject.toml`（`vllm.yml:66-68`）。抽查 2026-09-30 GPU CI 迁移到 uv 之后的 9 个改动依赖的 PR，每个都在 PR 上触发了 24 到 25 个 GPU 及通用工作流。例如 #9078（2026-12-07）把 SGLang 升到 1.0.0、torch 升到 2.14，PR 上 25 个这样的工作流中有 24 个通过。唯一失败的 `e2e_sft_llm` 停在申请运行器的步骤，与依赖无关。
+- **GPU 侧的依赖问题会在 PR 上报错，但报错不阻止合入。** #9229（2026-12-17）把 vLLM 从 0.34.0 升到 0.35.0、transformers 从 5.18.0 升到 5.24.1。PR 上有 5 个 GPU 测试工作流失败，报的是同一个错误：多模态提示词中 `<|image_pad|>` 占位符的数量与传入的图片数量不一致。PR 仍然被合入，main 上同样的 5 个工作流随即失败。约 5 小时后，#9326 修复了这个错误。`vllm` 工作流到 12-21 才在 main 上再次通过。
+- **GPU 侧也有锁文件管不到的地方。** `setup.py:59-60` 的 sglang 附加依赖仍写着 `sglang==0.5.8` 和 `torch==2.9.1`，没有随锁文件更新。锁文件里是 1.0.0 和 2.14.0。
+- **NPU 侧的依赖文件改动不在 PR 中验证。** 没有任何工作流安装 `requirements-npu.txt` 或执行两个安装脚本。`docker/ascend/` 下的 Dockerfile 只在合入后或每日定时构建镜像时才被用到，冲突到那时才暴露。近期的三个例子：
+  - SGLang 镜像在 11-23 和 11-28 的构建报 `Package 'megatron-core' requires a different Python: 3.11.14 not in '>=3.12'`。
+  - A5 镜像在 12-20 的构建报 `No matching distribution found for memfabric-hybrid==1.3.2.dev20261216`，出在安装 vLLM-Ascend 自带的依赖清单时。
+  - #6820 在 2026-06-25 把 numpy 放宽到 2.0.0 以上，#6900 在 6 天后改回。PR 说明写的原因是 triton-ascend 3.2.1 依赖 numpy 1.26.4。
+
+**NPU 侧同一个包在不同文件里的版本互相矛盾**
+
+不同 CANN 版本或不同 verl 版本的 Dockerfile 之间版本不同，属于正常情况。下表列出的是描述同一套环境时出现的矛盾。
+
+| 包 | 一处的写法 | 另一处的写法 |
+| --- | --- | --- |
+| triton-ascend | `requirements-npu.txt:23` 固定 3.2.2 | `install_vllm_mcore_npu.sh:79` 在装完这个文件后改回 3.6.0.post3，`Dockerfile.ascend.sglang_9.1.0_a3:113` 改成 3.6.0.post2 |
+| transformers | `install_vllm_mcore_npu.sh:20` 固定 5.19.0 | `install_sglang_mcore_npu.sh:58` 固定 5.10.4，`Dockerfile.ascend.sglang_9.1.0_a3:52` 改成 5.12.1，NPU 工作流又分别补装 5.16.1、5.19.0 和 5.21.0 |
+| torch | `install_vllm_mcore_npu.sh:18` 固定 2.13.0 | `install_sglang_mcore_npu.sh:16` 固定 2.8.0，`Dockerfile.ascend.sglang_9.1.0_a3:47` 是 2.10.0 |
+| sglang | `install_sglang_mcore_npu.sh:7` 用 v0.5.10，安装文档写的也是这个版本 | `Dockerfile.ascend.sglang_9.1.0_a3:29` 是 v1.0.0 |
+| numpy | `requirements-npu.txt:9` 要求低于 2.0.0 | 12-07 的 CI 日志显示，SGLang 作业的环境里装的是 2.4.6 |
+
+**案例：SGLang 升级到 1.0.0**
+
+GPU 侧的依赖版本随代码在同一个 PR 里修改，NPU 侧的依赖版本在镜像里，由另外的工作流构建和发布。下图是 2026 年 12 月 SGLang 升级到 1.0.0 的过程，红色表示失败或报错，绿色表示通过。
+
+```mermaid
+flowchart LR
+    subgraph G["GPU 侧：依赖版本和代码在同一个 PR 里修改"]
+        direction TB
+        g1["12-07 #9078<br/>把 SGLang 升到 1.0.0"]
+        g2["PR 上的 GPU 测试<br/>按锁文件安装 1.0.0<br/>24 个工作流通过"]
+        g3["合入 main<br/>GPU 侧当天用上 1.0.0"]
+        g1 --> g2 --> g3
+    end
+    subgraph N["NPU 侧：依赖版本在镜像里，和代码分开更新"]
+        direction TB
+        n1["同一个 PR 的 NPU 检查<br/>在旧镜像上运行新代码<br/>报错，PR 带着失败合入"]
+        n2["12-07 的 nightly<br/>镜像已更新，但还不是 1.0.0<br/>报同一个错"]
+        n3["12-09 #9134<br/>只修改 Dockerfile<br/>PR 中不构建镜像"]
+        n4["合入后镜像构建并发布<br/>SGLang 1.0.0"]
+        n5["12-09 至 12-14 的 nightly<br/>测试脚本没有按 1.0.0 调整<br/>继续失败"]
+        n6["12-15 #9189<br/>调整测试脚本<br/>nightly 通过"]
+        n1 --> n2 --> n3 --> n4 --> n5 --> n6
+    end
+    classDef ok fill:#067647,stroke:#067647,color:#FFFFFF
+    classDef bad fill:#B42318,stroke:#B42318,color:#FFFFFF
+    class g2,g3,n4,n6 ok
+    class n1,n2,n5 bad
+```
+
+各阶段的报错如下，时间是 UTC。
+
+| 时间 | GPU 侧 | NPU 侧 |
+| --- | --- | --- |
+| 12-07 | #9078 把 SGLang 升到 1.0.0。PR 上 25 个 GPU 及通用工作流中 24 个通过，合入后当天生效 | 同一个 PR 的 NPU 检查在旧镜像上运行，报 `ImportError: cannot import name 'admin_auth_headers'`，PR 带着这个失败合入。当天的 nightly 报同一个错 |
+| 12-09 | 不涉及 | #9134 把 Dockerfile 改到 v1.0.0，PR 中不构建镜像。合入触发的构建发布了新镜像 |
+| 12-09 至 12-14 | 不涉及 | nightly 的 SGLang 作业继续失败。报错变成 `SGLang only supports sm75 and above` 和 `DriverConfig` 属性错误，原因是测试脚本没有按 1.0.0 调整 |
+| 12-15 | 不涉及 | #9189 调整测试脚本，nightly 的 SGLang 作业恢复通过 |
+
+GPU 侧一次 PR 就完成了升级。NPU 侧分了三步：12-07 代码开始要求 1.0.0，12-09 镜像里才有 1.0.0，12-15 测试脚本才适配 1.0.0。每一步之间，nightly 的 SGLang 作业都是失败的。在这期间，PR 上的 NPU 检查只能报出导入错误，不能验证 SGLang 1.0.0 在 NPU 上是否可用。
+
+**nightly 使用的镜像与更新机制**
+
+| 项目 | 内容 |
+| --- | --- |
+| 使用的镜像 | 12 个作业中 9 个使用 `latest-vllm-a3-ubuntu`，3 个使用 `latest-sglang-a3-ubuntu`，都从华为云的镜像仓库拉取（`nightly_ascend.yml:57, 290, 530, 578`）。作业启动后在镜像上执行 `pip install --no-deps -e .` 安装被测提交的代码（`:80`），部分作业再补装指定版本的 transformers（`:413, :648`） |
+| 怎样构建 | 仓库内的 `docker-build-ascend-a3.yml` 和 `docker-build-ascend-sglang-a3.yml` 用 `docker/ascend/` 下的 Dockerfile 构建，推送到 `quay.io/ascend/verl`，标签与 CI 使用的相同 |
+| 什么时候构建 | main 上的改动涉及对应的 Dockerfile 或工作流文件时；每日定时，SGLang 镜像是 16:00（UTC），vLLM 镜像是 19:00（UTC）；手动触发 |
+| CI 镜像怎样更新 | 仓库里没有向 CI 镜像仓库推送的步骤，同步方式〔未能核实〕。〔推断〕CI 镜像仓库按同名标签同步 quay.io 上的镜像。依据是 12-07 构建发布后，当晚 nightly 作业使用的镜像内容变了；12-09 构建发布后，当晚的导入错误消失 |
+
+这种更新机制有四个问题：
+
+- **被测环境不随被测提交固定。** 标签的内容会变，同一个提交在不同的日子运行，使用的依赖版本可能不同。
+- **更新链路有一部分不在仓库里。** 构建是否成功能在运行记录里看到，CI 是否用上了新镜像只能从作业日志里推断。
+- **发布标签写错会让更新停住。** 11-30 到 12-07，新的 SGLang 镜像被发布到了另一个标签，nightly 的 SGLang 作业一直使用旧镜像。#8955 在 12-07 把标签改回。
+- **每日构建经常失败。** 近一个月 SGLang 镜像的 30 次构建中成功 7 次。
+
+逐项的证据和运行记录链接见 `notes/deps-examples.md`。
+
 ### 3.3 发布管理
 
 **Docker 镜像（NPU 领先）**
@@ -289,7 +369,7 @@ NPU 的 nightly 有量化的回归门禁，这一点领先于 GPU。但门禁依
 
 **其他问题**
 
-- nightly 的镜像使用 `latest-*` 浮动标签，运行环境没有完全锁定。
+- nightly 的镜像使用 `latest-*` 浮动标签，运行环境没有完全锁定。镜像的更新机制和一次镜像滞后引起的问题，见 3.2 节的案例。
 - `nightly_ascend.yml` 没有 `concurrency` 配置，相邻两个时段的任务在时间上会重叠。抽样中排队时间的中位数为 0 分钟，没有看到实际排队。
 - nightly 失败没有通知，也不归档日志。
 
@@ -746,6 +826,8 @@ NPU 支持的各部分进入主仓的时间：
 5. **在发布时对齐依赖版本**（对应差距 4）。在 release 分支冻结之前，把 vLLM-Ascend 和 torch_npu 升级到与 GPU 侧相同或相邻的次版本。v0.10.0 时两侧相差 4 个次版本。可以把这项检查加入 release 的准备清单。
 6. **为 NPU 提供带版本的约束文件**（对应差距 5）。在不引入 uv 的前提下，为 vLLM 和 SGLang 两条安装路线各提供一份约束文件，由镜像构建和安装脚本共用。这样可以消除 transformers 三个版本并存、triton-ascend 版本互斥的问题。
 7. **让 NPU 的依赖变更在 PR 中可验证**（对应差距 5）。增加一个轻量的 PR 检查，只验证 `requirements-npu.txt` 能否解析和安装。同时让 `requirements-npu.txt` 和 `docker/ascend/` 的改动触发它。
+   - 升级推理引擎或训练后端时，在同一个 PR 里一并修改 NPU 的 Dockerfile 和测试脚本，避免代码和镜像分步更新。
+   - nightly 和 PR 检查在日志里记录所用镜像的摘要，使被测环境可以追溯。需要时把镜像固定到具体的摘要，不再使用会变的标签。
 8. **去掉版本固定镜像中会漂移的输入**（对应差距 5）。把 vllm-ascend 固定到具体提交，不使用 nightly 软件源。版本固定的 release 镜像不参与每日重建。
 9. **修复 SGLang 镜像的每日构建**（对应差距 12）。A2 和 A3 两个构建工作流的成功率只有 13%。
 
@@ -785,7 +867,8 @@ NPU 支持的各部分进入主仓的时间：
 - 投机解码和部分 rollout 功能在 NPU 上的 CI 验证情况。
 - NPU 仓库中停留在 2026-05-20 的 DAPO 脚本能否在当前 verl 上运行。
 - 在 NPU 机器上执行 `pip install verl` 的实际结果，目前只有 PyPI 元数据可以作推断。
-- CI 使用的华为云 SWR 镜像与 `quay.io/ascend/verl` 之间如何同步。
+- CI 使用的华为云 SWR 镜像与 `quay.io/ascend/verl` 之间如何同步。从作业日志看，12-07 和 12-09 两次构建发布之后，CI 使用的镜像内容都跟着变了，见 3.2 节的案例。
+- #9229 合入后，`vllm` 工作流在 main 上另外两个测试的失败是否与依赖升级有关。
 - GPU 镜像的构建流程不在仓库内，无法从仓库核实。
 - 各版本 GPU 侧部分依赖版本没有逐一提取，见表中的“未提取”。
 - 经典分支保护的设置需要管理员权限才能读取。
@@ -805,6 +888,7 @@ NPU 支持的各部分进入主仓的时间：
 | `verl-npu-gpu-gap-report.md` | 本报告 |
 | `notes/release-trend.md` | 发布节奏、release notes 逐版本统计、依赖版本表、镜像与发布流程 |
 | `notes/deps.md` | 依赖管理对照、按月提交数、dependabot 情况 |
+| `notes/deps-examples.md` | 依赖管理的具体实例：GPU 锁文件机制的 PR 记录、NPU 各文件的版本冲突、SGLang 升级的时间线、nightly 镜像的更新机制 |
 | `notes/pr-pipeline.md` | 62 个工作流的建档表、成对工作流的逐项差异、PR 路由机制 |
 | `notes/nightly.md` | 定时工作流的运行历史、job 级失败位置、回归判定机制 |
 | `notes/tests.md` | 测试文件清单、各 CI 入口的测试集合、NPU 分支统计 |

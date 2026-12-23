@@ -17,6 +17,7 @@
 | --- | --- |
 | `notes/release-trend.md` | 发布节奏、release notes 逐版本统计、依赖版本表、镜像与发布流程 |
 | `notes/deps.md` | 依赖管理对照、按月提交数、dependabot 情况 |
+| `notes/deps-examples.md` | 依赖管理的具体实例、SGLang 升级的时间线、nightly 镜像的更新机制 |
 | `notes/pr-pipeline.md` | 62 个工作流的建档表、成对工作流的逐项差异、PR 路由机制 |
 | `notes/nightly.md` | 定时工作流的运行历史、job 级失败位置、回归判定机制 |
 | `notes/tests.md` | 测试文件清单、各 CI 入口的测试集合、NPU 分支统计 |
