@@ -132,6 +132,47 @@ NPU recipe 仓库的 PR 级单元测试覆盖面比 GPU recipe 仓库大，这�
 - 按提交邮箱域名统计：NPU 仓库中 `huawei.com` 88 个、`h-partners.com` 8 个；GPU 仓库中 `bytedance.com` 4 个、`nvidia.com` 10 个、`google.com` 11 个、`huawei.com` 4 个。
 - NPU 仓库 19 个有顶层 README 的目录中，有 8 个以中文为主；GPU 仓库 36 个中只有 1 个（`async_flow`，中英双语）。
 
+### 1.9 实际覆盖范围（2026-12-23 补充）
+
+1.2 节按目录和仓库归属比较。这一节按每个 recipe 的 README 和启动脚本里实际指定的内容重新归类：算法（`algorithm.adv_estimator`）、训练后端（`actor_rollout_ref.actor.strategy`）、推理引擎（`rollout.name`）、模型路径、数据、节点数和功能开关。脚本只读，没有执行。数据在 `data/ci-q/recipe_inventory.json`、`data/ci-q/recipe_scripts.json`，脚本在 `scripts/ci-q/`（`recipe_inventory.py`、`recipe_scripts.py`、`recipe_hw.py`、`recipe_scale.py`、`readme_purpose.py`）。
+
+**仓库归属与硬件不一致**
+
+- `verl-recipe` 里面向昇腾的 recipe：
+  - `async_flow`：训推异步流水线（TransferQueue、CheckpointEngine、HCCL）。README 写“推荐 Ascend NPU 环境（HCCL CheckpointEngine）”，吞吐按 NPU die 统计：Qwen2.5-Math-7B 用 64 个 NPU die，Qwen3-30B-A3B-Base 用 128 个。
+  - `dance_grpo`：Wan2.2 5B 视频生成 RL，`trainer.device=npu`，CANN 8.5，MindSpeed-MM 与 FSDP 两种后端。
+  - `tpr`：Tree Prefix Reuse（Megatron Actor），README 要求 “Megatron-Core and an Ascend NPU training stack”，`ring_attention.py` 使用 CANN 和 torch_npu。
+- `verl-recipe/fully_async_policy` 的昇腾启动脚本 5 个：`examples/ascend/run_glm5_2_megatron_fully_async.sh`（GLM5.2，32 节点×16 NPU）、`shell/grpo_qwen3_235b_megatron_npu.sh`（Qwen3-235B-A22B，训练和 rollout 各 8 节点×16 NPU）、`shell/dapo_30b_a3b_math_fsdp_npu.sh`（2026-12-04）、`shell/geo3k_qwen3vl_30b_megatron_6_2_npu_async.sh`、`shell/geo3k_qwen3vl_8b_fsdp2_16_16_npu.sh`（其余 4 个最后修改 2026-11-16）。
+- `verl-recipe/one_step_off_policy/shell/grpo_qwen3_8b_gsm8k_fsdp2_8_8_npu.sh`：注释写 “validated on the Ascend Atlas 800T A3”，1 节点×16 NPU。
+- `verl-recipe/dapo` 有 14 个文件名带 `npu` 的脚本，最后修改 2026-09-14；`verl-ascend-recipe/dapo` 的同名脚本停在 2026-05-20，并多了 `DeepSeek-V3/scripts/run_dapo_deepseekv3_671b_megatron_8k_npu.sh`（16 节点×16）和 `run_dapo_qwen3_vl_8b_fsdp2_npu.sh`。
+- `verl-ascend-recipe/retool` 是 2026-05-29 的拷贝：只有 `run_qwen2_7b_sft_npu.sh` 设了 `trainer.device=npu`，RL 脚本 `run_gpt_oss_ppo.sh` 用 sglang、没有昇腾配置。
+- 主仓 `examples/` 的算法示例大多用同一个脚本、`DEVICE=gpu|npu` 切换硬件：`grpo_trainer` 48 个脚本中 42 个带 `DEVICE`；ppo_trainer、gspo_trainer、cispo_trainer、dppo_trainer、gdpo_trainer、gmpo_trainer、gpg_trainer、remax_trainer、rloo_trainer、reinforce_plus_plus_trainer、sapo_trainer、mtp_trainer 的全部脚本带；`real_nvfp4` 的 2 个脚本不带。`examples/ascend_extras/` 另有 11 个昇腾专用脚本。
+
+**按能力对齐**
+
+| 能力 | GPU 侧实际覆盖 | NPU 侧实际覆盖 |
+| --- | --- | --- |
+| 基础 RL 与算法变体 | 主仓 examples（`DEVICE` 开关）；`verl-recipe` 另有 DAPO、PRIME、SPIN、SPPO、SPO、GVPO、FlowRL、FAPO、ECHO、Entropy、GKD、TMax、R1、partial_rollout | 主仓 examples；`verl-ascend-recipe` 另有 DAPO（含 DeepSeek-V3 671B）、R1、DPPO、True On-Policy、GPG、Muon、SAPO、GMPO、GDPO、CISPO、ReMax、OPD、MOPD、Reinforce++、Router Replay、LoRA-RL、MTP |
+| 大模型 / MoE | DAPO 671B（64 节点×8）、Qwen3-235B、Qwen3.5-397B（TPU）、Qwen3-30B-A3B | DeepSeek-V3-Base 671B（16×16 NPU）、DeepSeek-V4-Flash、GLM5/GLM5.1（32 节点×16）、Kimi-K3、Qwen3.5-397B、Qwen3-235B-A22B、Qwen3.8-Flash-Next、Qwen3.5-35B-A3B |
+| 训练后端 | FSDP/FSDP2、Megatron（+Megatron-Bridge）、VeOmni、TorchTitan（TPU） | Megatron+MindSpeed、FSDP/FSDP2、FSDPTurbo、VeOmni、MindSpeed-MM |
+| 推理引擎 | vLLM、SGLang、TRT-LLM、Dynamo | vLLM-Ascend、SGLang-Ascend；没有 TRT-LLM、Dynamo |
+| 异步 / off-policy | fully_async_policy、one_step_off_policy、async_flow、partial_rollout、reward_queue | 同一批目录里的昇腾启动脚本（在 `verl-recipe`），以及 `verl-ascend-recipe` 的 rollout_elastic、fault_recover |
+| 投机解码 / MTP | specRL（HistoSpec、MTP/DFlash drafter，Qwen3.5-9B/35B-A3B） | adaptive_spec（Qwen3.5-9B）、MiMo-7B-RL MTP |
+| 低精度 | FP8（端到端 / 仅 rollout；Megatron+vLLM/TRT-LLM）、NVFP4 W4A16 QAT | MXFP8 GRPO（Megatron+MindSpeed、FSDPTurbo）、INT8 W8A8 在线量化（Flash-RL） |
+| Agent / 多轮 / 工具 | ReTool、CollabLLM、DeepEyes（视觉工具）、InfiGUI-G1（GUI）、LangGraph、NeMo Gym、Atropos、DeepSWE、TMax、Dynamo 接入 | Uni-Agent（Claude Code SWE-Rebench、KASandbox、AgentENV VPN）、DR.Kernel（Triton 核生成 RL）、Triton 核生成 SFT、dapo_predictor |
+| 视觉 / 多模态 / 生成模型 | DeepEyes、InfiGUI-G1、MiniCPM-o、Qwen3-VL GEO3K；dance_grpo（面向昇腾） | Kimi-K3、MindSpeed-MM、OPD（Qwen3-VL-2B）、Qwen3-VL-30B、Qwen3.8-Flash-Next GEO3K、Ascend 950 的 MiniMax H3 图像 DiffusionNFT LoRA 与 Qwen3-30B-A3B |
+| 奖励模型 | genrm_remote、FAPO（GenRM）、rep_exp（学到的 RM） | 没有使用 reward_model 服务或学习型 RM 的 recipe，都是规则奖励 |
+| 容错 / 稳定性 | 没有专门的故障恢复 recipe | rollout_elastic、fault_recover、True On-Policy、router replay |
+| 生态集成 | verl_tinker（Tinker 兼容 API）、Dynamo、Atropos、NeMo Gym、LangGraph | Uni-Agent/Claude Code、KASandbox、AgentENV VPN |
+
+**结论**
+
+- **GPU 有、NPU 没有**：TRT-LLM 与 Dynamo 集成、Tinker 兼容接口、Atropos/NeMo Gym/LangGraph 等环境框架、GUI grounding、视觉工具、终端 agent（TMax）、生成式奖励模型（GenRM/FAPO）、TorchTitan 后端、NVFP4 QAT，以及 SPIN、SPPO、SPO、GVPO、FlowRL、FAPO、ECHO、Entropy、GKD、PRIME 等论文复现 recipe。
+- **NPU 有、GPU 没有**：FSDPTurbo 与 MindSpeed-MM 后端、MXFP8 与 INT8 低精度、True On-Policy 训推一致性、Router Replay、DPPO、OPD/MOPD、adaptive_spec、dapo_predictor、rollout_elastic、fault_recover，以及 DeepSeek-V4-Flash、GLM5.1、Kimi-K3、Qwen3.8-Flash-Next、Ascend 950 这些模型示例。
+- **两边都有但方式不同**：异步训练的 NPU 启动脚本在 `verl-recipe` 而不是 `verl-ascend-recipe`；低精度 GPU 是 FP8/NVFP4、NPU 是 MXFP8/INT8，格式不对应；Agent 侧 GPU 的生态接入更广，NPU 集中在 SWE 编码（Uni-Agent）与 Triton 核生成（DR.Kernel）。
+- **规模相当**：两边最大脚本都在 512 卡量级。GPU 是 DAPO 的 671B 脚本（64 节点×8 GPU），NPU 是 GLM5 的 32 节点×16 NPU。
+- **不是每个目录都是可运行的训练配方**：`pd_disaggregation` 只有安装脚本和 patch；`small_for_large` 只有裁剪和评估脚本；`Kimi-K3` 是 patch、Ray 启动脚本与说明；`retool` 只适配了 SFT。
+
 ## 2. 文档提及差距
 
 范围：上游 `README.md` 和 `docs/`，不含两个硬件教程目录，共 104 个文件。

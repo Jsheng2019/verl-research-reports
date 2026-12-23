@@ -118,7 +118,7 @@ ValueError: The total number of <|image_pad|> tokens in the prompts should be th
 - `.github/workflows/` 下没有任何工作流引用 `requirements-npu.txt`、`install_vllm_mcore_npu.sh` 或 `install_sglang_mcore_npu.sh`。
 - `docker/ascend/` 下的 Dockerfile 只出现在镜像构建工作流的路径规则里。这些工作流没有 `pull_request` 触发，见 5.2 节。
 - 冲突到构建镜像时才暴露的两个例子，日志摘自补充报告 6.5 节的抽样：
-  - SGLang 镜像在 11-23 和 11-28 的构建报 `ERROR: Package 'megatron-core' requires a different Python: 3.11.14 not in '>=3.12'`。运行 [45211980394](https://github.com/verl-project/verl/actions/runs/45211980394)、[46163033885](https://github.com/verl-project/verl/actions/runs/46163033885)。
+  - SGLang 镜像在 11-23 和 11-28 的构建报 `ERROR: Package 'megatron-core' requires a different Python: 3.11.14 not in '>=3.12'`。运行 [45211980394](https://github.com/verl-project/verl/actions/runs/45211980394)、[46163033885](https://github.com/verl-project/verl/actions/runs/46163033885)。（2026-12-23 补充：这个错误从 09-29 起每天出现，SGLang A3 的定时构建 09-29 至 12-01 共 62 次失败、2 次取消，最后一次成功的镜像是 09-28 的；根因和影响见 4.2 节、4.3 节。）
   - A5 镜像在 12-20 的构建报 `No matching distribution found for memfabric-hybrid==1.3.2.dev20261216`，出在安装 vLLM-Ascend 自带的 `requirements.txt` 时。运行 [50666930103](https://github.com/verl-project/verl/actions/runs/50666930103)。
 
 ### 3.4 冲突到运行时才发现的例子 [已核实]
@@ -157,10 +157,12 @@ GPU 侧的依赖由 `uv.lock` 固定。GPU 测试工作流的 PR 路径过滤包
 
 | 时间 | 事件 | 结果 | 证据 |
 | --- | --- | --- | --- |
+| 09-29 08:11 | #8051 合入：移除 legacy mbridge，SGLang 8.5 的 Dockerfile 改为安装 Megatron-LM `core_v0.18.0` + MindSpeed-Bridge + Megatron-Bridge。基础镜像还是 Python 3.11.14 | push 触发的构建失败，报 `ERROR: Package 'megatron-core' requires a different Python: 3.11.14 not in '>=3.12'`。此后每天的定时构建失败，`latest-sglang-a3-ubuntu` 停在 09-28 的旧镜像（Python 3.11.14、torch 2.8.0、sglang 0.5.10、mbridge 0.15.1，没有 megatron.bridge） | 提交 f1db883c；11-28 的构建 [46163033885](https://github.com/verl-project/verl/actions/runs/46163033885) |
+| 10-09 起 | nightly 的 Megatron 加 SGLang 作业（`grpo-qwen3-30b-megatron-sglang` 等） | 在旧镜像上运行 main 的新代码，报 `No module named 'megatron.bridge'`（09-29 至 10-08 先被模型路径错误挡住）。一直持续到 12-06 | 运行 [37964596677](https://github.com/verl-project/verl/actions/runs/37964596677) |
 | 11-30 | #8890 新增 CANN 9.1.0 的 SGLang Dockerfile，当时用 SGLang v0.5.20。构建工作流把镜像发布到 `latest-sglang-cann9.1.0-a3-ubuntu` | CI 使用的标签 `latest-sglang-a3-ubuntu` 没有得到新镜像 | 提交 d831e7e4 |
 | 12-02 | #8937 把 CANN 8.5 镜像的发布改为带版本号的标签 | 此后没有工作流更新 `latest-sglang-a3-ubuntu`，直到 12-07 | #8955 的说明 |
 | 12-04 至 12-06 | nightly 的 SGLang 作业 | 失败。作业环境是 Python 3.11、torch 2.8.0，对应 CANN 8.5 的旧镜像 | [47393911020](https://github.com/verl-project/verl/actions/runs/47393911020) |
-| 12-07 02:10 | #8955 把发布标签改回 `latest-sglang-a3-ubuntu`。合入触发的构建成功 | quay.io 上的这个标签换成了 CANN 9.1.0 的镜像 | [47733800573](https://github.com/verl-project/verl/actions/runs/47733800573) |
+| 12-07 02:10 | #8955 把发布标签改回 `latest-sglang-a3-ubuntu`。合入触发的构建成功 | quay.io 上的这个标签换成了 CANN 9.1.0 的镜像（Python 3.12，带 Megatron-Bridge v0.5.0）。当晚 nightly 的 SGLang 作业环境变为 Python 3.12.13、sglang 0.5.20，`No module named 'megatron.bridge'` 消失 | [47733800573](https://github.com/verl-project/verl/actions/runs/47733800573) |
 | 12-07 03:33 | #9078 的 PR 检查运行。代码开始要求 SGLang 1.0.0 | NPU 的 2 个 SGLang 作业报 `ImportError: cannot import name 'admin_auth_headers'`。作业环境仍是 Python 3.11、torch 2.8.0 | 作业 146378828762、146378829619 |
 | 12-07 05:45 | #9078 合入 | 带着上述 NPU 失败合入 | PR #9078 |
 | 12-07、12-08 的 nightly | 两个 0.6B 的 SGLang 作业 | 失败，报同一个导入错误。作业环境已变为 Python 3.12、torch 2.10.0，说明 CI 用上了 CANN 9.1.0 的镜像，但镜像里的 SGLang 还不是 1.0.0 | [47886402831](https://github.com/verl-project/verl/actions/runs/47886402831)、[48125958788](https://github.com/verl-project/verl/actions/runs/48125958788) |
@@ -178,6 +180,7 @@ GPU 侧的依赖由 `uv.lock` 固定。GPU 测试工作流的 PR 路径过滤包
 ### 4.3 从时间线得到的结论
 
 - **GPU 侧一次 PR 就完成了升级。** #9078 的 GPU 测试按新锁文件运行并通过，合入当天 GPU 侧就用上了 SGLang 1.0.0。
+- **更早还有一次镜像停更 60 多天。** 09-29 合入的 #8051 把 SGLang 8.5 Dockerfile 的 Megatron-LM 从 `core_r0.16.0` 换成要求 Python 3.12 的 `core_v0.18.0`，基础镜像还是 Python 3.11.14，SGLang A3 的定时构建从 09-29 到 12-01 全部失败（62 次失败、2 次取消）。同期的 vLLM A3 镜像用 CANN 9.1.0 的 Python 3.12 基础镜像，构建正常。CI 标签停在 09-28 的旧镜像（只有 legacy mbridge）上，nightly 用新代码跑旧镜像，从 10-09 起报缺少 `megatron.bridge`，直到 12-07 标签切换到 CANN 9.1.0 镜像。
 - **NPU 侧分了三步，跨了 8 天。** 12-07 代码开始要求 1.0.0，12-09 镜像才有 1.0.0，12-13 和 12-15 代码与测试脚本才适配新镜像。每一步之间，nightly 的 SGLang 作业都是失败的。
 - **#9078 的 NPU 检查测不到这次升级。** 作业在旧镜像上运行新代码，只能报出导入错误，不能验证 SGLang 1.0.0 在 NPU 上是否可用。
 - **镜像换到 1.0.0 之后，nightly 仍然失败了 6 个晚上。** nightly 与 PR 检查使用同一个镜像标签，12-09 晚的作业日志里包列表显示 sglang 1.0.0。失败的原因是代码和测试脚本没有适配新镜像，共三个，见 4.4 节。
@@ -239,6 +242,7 @@ PR 检查和覆盖率采集使用同样的两个镜像标签。全部 Ascend 工
 - **更新链路有一部分不在仓库里。** 构建是否成功可以在仓库的运行记录里看到，CI 是否用上了新镜像只能从作业日志里推断。
 - **发布标签写错会让更新停住。** 11-30 到 12-07，新的 SGLang 镜像被发布到另一个标签，CI 使用的标签没有得到新镜像， nightly 的 SGLang 作业一直运行在旧镜像上。
 - **每日构建经常失败。** 近一个月 SGLang 镜像的 30 次构建中成功 7 次。Dockerfile 的修改合入后，要靠合入触发的构建才能及时发布，见 4.2 节 12-09 的记录。
+- **构建连续失败会让 CI 长时间停在旧镜像上。** 09-29 至 12-01 SGLang A3 的定时构建 62 次失败、2 次取消、0 次成功，标签停在 09-28 的旧镜像（只有 legacy mbridge）；nightly 从 10-09 到 12-06 报缺少 `megatron.bridge`，见 4.2 节。
 - **同一个工作流里的多个作业可以写同一个标签。** 到 12-21 为止，`docker-build-ascend-sglang-a3.yml` 同时包含 CANN 8.5 和 CANN 9.1.0 两组作业。#8937 和 #9262 分别把它们改为带版本号的标签和删除。
 
 ## 6. 未能核实的事项
