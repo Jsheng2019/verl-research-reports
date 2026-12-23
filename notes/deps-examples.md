@@ -146,21 +146,35 @@ ValueError: The total number of <|image_pad|> tokens in the prompts should be th
 | 12-07 02:10 | #8955 把发布标签改回 `latest-sglang-a3-ubuntu`。合入触发的构建成功 | quay.io 上的这个标签换成了 CANN 9.1.0 的镜像 | [47733800573](https://github.com/verl-project/verl/actions/runs/47733800573) |
 | 12-07 03:33 | #9078 的 PR 检查运行。代码开始要求 SGLang 1.0.0 | NPU 的 2 个 SGLang 作业报 `ImportError: cannot import name 'admin_auth_headers'`。作业环境仍是 Python 3.11、torch 2.8.0 | 作业 146378828762、146378829619 |
 | 12-07 05:45 | #9078 合入 | 带着上述 NPU 失败合入 | PR #9078 |
-| 12-07、12-08 的 nightly | SGLang 作业 | 失败，报同一个导入错误。作业环境已变为 Python 3.12、torch 2.10.0，说明 CI 用上了 CANN 9.1.0 的镜像，但镜像里的 SGLang 还不是 1.0.0 | [47886402831](https://github.com/verl-project/verl/actions/runs/47886402831)、[48125958788](https://github.com/verl-project/verl/actions/runs/48125958788) |
+| 12-07、12-08 的 nightly | 两个 0.6B 的 SGLang 作业 | 失败，报同一个导入错误。作业环境已变为 Python 3.12、torch 2.10.0，说明 CI 用上了 CANN 9.1.0 的镜像，但镜像里的 SGLang 还不是 1.0.0 | [47886402831](https://github.com/verl-project/verl/actions/runs/47886402831)、[48125958788](https://github.com/verl-project/verl/actions/runs/48125958788) |
+| 12-07、12-08 的 nightly | 30B 的 SGLang 作业 | 失败，报 `SyntaxError: unmatched ')'`。包列表显示镜像里是 sglang 0.5.20。测试脚本按行号注释镜像里 SGLang 的 `unquant.py` 第 314 至 318 行，行号与 0.5.20 的源码对不上，文件被改坏 | [47875060061](https://github.com/verl-project/verl/actions/runs/47875060061)、[48114576229](https://github.com/verl-project/verl/actions/runs/48114576229) |
 | 12-09 13:13 | #9134 把两个 Dockerfile 改为 SGLang v1.0.0 | 合入。PR 上只触发了 4 个工作流，都不构建镜像 | PR #9134 |
 | 12-09 13:13 至 13:48 | 合入触发的构建。amd64 和 arm64 两个架构构建成功，合并发布成功 | SGLang 1.0.0 镜像被推送到 `latest-sglang-a3-ubuntu`。同一个运行里旧的 CANN 8.5 作业失败，运行整体显示为失败 | [48309890463](https://github.com/verl-project/verl/actions/runs/48309890463) |
-| 12-09 至 12-12 的 nightly | SGLang 作业 | 失败。导入错误消失，新报错是 `RuntimeError: SGLang only supports sm75 and above.` | [48369580116](https://github.com/verl-project/verl/actions/runs/48369580116)、[48611928622](https://github.com/verl-project/verl/actions/runs/48611928622)、[48843484404](https://github.com/verl-project/verl/actions/runs/48843484404)、[49007758874](https://github.com/verl-project/verl/actions/runs/49007758874) |
-| 12-13、12-14 的 nightly | SGLang 作业 | 失败，报 `AttributeError: 'DriverConfig' object has no attribute '_active'` | [49144592378](https://github.com/verl-project/verl/actions/runs/49144592378)、[49355893597](https://github.com/verl-project/verl/actions/runs/49355893597) |
-| 12-15 12:34 | #9189 调整 nightly 的测试脚本：启动 SGLang 时指定 `device=npu`，关闭融合算子，删除按行号修改 SGLang 源码的补丁 | 合入 | PR #9189 |
+| 12-09 至 12-12 的 nightly | 两个 0.6B 的 SGLang 作业 | 失败。导入错误消失，包列表显示镜像里是 sglang 1.0.0。新报错是 `RuntimeError: SGLang only supports sm75 and above.` | [48369580116](https://github.com/verl-project/verl/actions/runs/48369580116)、[48611928622](https://github.com/verl-project/verl/actions/runs/48611928622)、[48843484404](https://github.com/verl-project/verl/actions/runs/48843484404)、[49007758874](https://github.com/verl-project/verl/actions/runs/49007758874) |
+| 12-09 至 12-14 的 nightly | 30B 的 SGLang 作业 | 失败，报 `TypeError: Unexpected keyword argument 'enable_dp_attention'` | [48357887956](https://github.com/verl-project/verl/actions/runs/48357887956) 至 [49344081505](https://github.com/verl-project/verl/actions/runs/49344081505) |
+| 12-13 13:17 | #9153 修改 `verl/workers/rollout/sglang/async_sglang_server.py`：在 NPU 上没有指定时，默认 `device=npu` 和 `attention_backend=ascend` | 合入。当晚的报错变成下面的 `DriverConfig` 错误 | PR #9153 |
+| 12-13、12-14 的 nightly | 两个 0.6B 的 SGLang 作业 | 失败，报 `AttributeError: 'DriverConfig' object has no attribute '_active'` | [49144592378](https://github.com/verl-project/verl/actions/runs/49144592378)、[49355893597](https://github.com/verl-project/verl/actions/runs/49355893597) |
+| 12-15 12:34 | #9189 调整 nightly 的测试脚本：关闭融合算子，删除 `enable_dp_attention` 参数，删除按行号修改 SGLang 源码的补丁，并在启动 SGLang 时指定 `device=npu` | 合入 | PR #9189 |
 | 12-15 起 | nightly 的 SGLang 作业 | 通过 | [49610662116](https://github.com/verl-project/verl/actions/runs/49610662116) |
 | 12-07 至 12-20 | SGLang 镜像的每日定时构建 | 除 12-07 和 12-09 由合入触发的两次外全部失败。12-21 合入 #9303 后恢复 | 补充报告 5.2 节 |
 
 ### 4.3 从时间线得到的结论
 
 - **GPU 侧一次 PR 就完成了升级。** #9078 的 GPU 测试按新锁文件运行并通过，合入当天 GPU 侧就用上了 SGLang 1.0.0。
-- **NPU 侧分了三步，跨了 8 天。** 12-07 代码开始要求 1.0.0，12-09 镜像才有 1.0.0，12-15 测试脚本才适配 1.0.0。每一步之间，nightly 的 SGLang 作业都是失败的。
+- **NPU 侧分了三步，跨了 8 天。** 12-07 代码开始要求 1.0.0，12-09 镜像才有 1.0.0，12-13 和 12-15 代码与测试脚本才适配新镜像。每一步之间，nightly 的 SGLang 作业都是失败的。
 - **#9078 的 NPU 检查测不到这次升级。** 作业在旧镜像上运行新代码，只能报出导入错误，不能验证 SGLang 1.0.0 在 NPU 上是否可用。
-- **测试脚本与镜像内容耦合。** #9189 之前，`tests/special_npu/nightly_ci_ascend/run_grpo_qwen3_30b_megatron_sglang_npu.sh` 用 `sed -i '314,318s/^/        # /'` 按行号修改镜像里 SGLang 的源码，作为对 SGLang 问题 26032 的临时修复。镜像里的 SGLang 版本一变，这种补丁就失效。
+- **镜像换到 1.0.0 之后，nightly 仍然失败了 6 个晚上。** nightly 与 PR 检查使用同一个镜像标签，12-09 晚的作业日志里包列表显示 sglang 1.0.0。失败的原因是代码和测试脚本没有适配新镜像，共三个，见 4.4 节。
+- **测试脚本与镜像内容耦合。** #9189 之前，`tests/special_npu/nightly_ci_ascend/run_grpo_qwen3_30b_megatron_sglang_npu.sh` 用 `sed -i '314,318s/^/        # /'` 按行号修改镜像里 SGLang 的源码，作为对 SGLang 问题 26032 的临时修复。12-07 和 12-08 的日志显示，这条命令执行之后，同一个文件在第 320 行报 `SyntaxError`。
+
+### 4.4 镜像里是 SGLang 1.0.0 之后 nightly 仍然失败的原因 [已核实]
+
+| 作业 | 时间 | 报错 | 原因 | 修复 |
+| --- | --- | --- | --- | --- |
+| 0.6B 的两个 SGLang 作业 | 12-09 至 12-12 | `SGLang only supports sm75 and above`，出在 SGLang 加载模型时的 `maybe_downgrade_dtype_for_legacy_gpu` | SGLang 服务启动时没有指定 NPU，选成了 CUDA 设备。#9153 的说明写道，torch_npu 的 CUDA 兼容层会让 SGLang 检测到 CUDA。当时的测试脚本只传了 `attention_backend`，没有传 `device` | #9153 在 `async_sglang_server.py` 中加入默认值：NPU 上没有指定时使用 `device=npu` 和 `attention_backend=ascend`，12-13 合入 |
+| 30B 的 SGLang 作业 | 12-09 至 12-14 | `TypeError: Unexpected keyword argument 'enable_dp_attention'`，出在 `async_sglang_server.py` 构造 SGLang 的 `ServerArgs` 时 | 测试脚本传了 `engine_kwargs.sglang.enable_dp_attention=False`，镜像里的 SGLang 1.0.0 不接受这个参数 | #9189 从测试脚本里删掉这个参数，12-15 合入 |
+| 0.6B 的两个 SGLang 作业 | 12-13、12-14 | `AttributeError: 'DriverConfig' object has no attribute '_active'`，出在 `verl/workers/kernel/linear_cross_entropy/triton/lce_asc.py:115` | verl 的融合交叉熵算子访问 Triton 驱动对象的 `_active` 属性，镜像里的 Triton 版本没有这个属性。这个问题在 12-12 之前被第一行的报错掩盖 | #9189 在 nightly 测试里设置 `use_fused_kernels=False`，12-15 合入 |
+
+三个原因都出在代码和测试脚本一侧，镜像本身已经完成了升级。第一个原因需要修改 verl 的代码，后两个只需要修改测试脚本。
 
 ## 5. nightly 使用的镜像与更新机制
 

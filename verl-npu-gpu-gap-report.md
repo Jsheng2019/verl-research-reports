@@ -202,8 +202,8 @@ flowchart LR
         n2["12-07 的 nightly<br/>镜像已更新，但还不是 1.0.0<br/>报同一个错"]
         n3["12-09 #9134<br/>只修改 Dockerfile<br/>PR 中不构建镜像"]
         n4["合入后镜像构建并发布<br/>SGLang 1.0.0"]
-        n5["12-09 至 12-14 的 nightly<br/>测试脚本没有按 1.0.0 调整<br/>继续失败"]
-        n6["12-15 #9189<br/>调整测试脚本<br/>nightly 通过"]
+        n5["12-09 至 12-14 的 nightly<br/>代码和测试脚本没有适配新镜像<br/>继续失败"]
+        n6["12-13 #9153 和 12-15 #9189<br/>修改代码和测试脚本<br/>nightly 通过"]
         n1 --> n2 --> n3 --> n4 --> n5 --> n6
     end
     classDef ok fill:#067647,stroke:#067647,color:#FFFFFF
@@ -216,12 +216,20 @@ flowchart LR
 
 | 时间 | GPU 侧 | NPU 侧 |
 | --- | --- | --- |
-| 12-07 | #9078 把 SGLang 升到 1.0.0。PR 上 25 个 GPU 及通用工作流中 24 个通过，合入后当天生效 | 同一个 PR 的 NPU 检查在旧镜像上运行，报 `ImportError: cannot import name 'admin_auth_headers'`，PR 带着这个失败合入。当天的 nightly 报同一个错 |
-| 12-09 | 不涉及 | #9134 把 Dockerfile 改到 v1.0.0，PR 中不构建镜像。合入触发的构建发布了新镜像 |
-| 12-09 至 12-14 | 不涉及 | nightly 的 SGLang 作业继续失败。报错变成 `SGLang only supports sm75 and above` 和 `DriverConfig` 属性错误，原因是测试脚本没有按 1.0.0 调整 |
-| 12-15 | 不涉及 | #9189 调整测试脚本，nightly 的 SGLang 作业恢复通过 |
+| 12-07 | #9078 把 SGLang 升到 1.0.0。PR 上 25 个 GPU 及通用工作流中 24 个通过，合入后当天生效 | 同一个 PR 的 NPU 检查在旧镜像上运行，报 `ImportError: cannot import name 'admin_auth_headers'`，PR 带着这个失败合入。当晚 nightly 的两个 0.6B SGLang 作业报同一个错 |
+| 12-07、12-08 | 不涉及 | nightly 的 30B SGLang 作业报 `SyntaxError`。测试脚本用 `sed` 按行号注释镜像里 SGLang 的源码，行号与镜像里 SGLang 0.5.20 的源码对不上，文件被改坏 |
+| 12-09 | 不涉及 | #9134 把 Dockerfile 改到 v1.0.0，PR 中不构建镜像。合入触发的构建发布了新镜像，当晚 nightly 的环境里已经是 SGLang 1.0.0。导入错误消失，但作业仍然失败，原因见下表 |
+| 12-13、12-15 | 不涉及 | #9153 修改了 verl 的代码，#9189 修改了测试脚本。12-15 起 nightly 的 SGLang 作业通过 |
 
-GPU 侧一次 PR 就完成了升级。NPU 侧分了三步：12-07 代码开始要求 1.0.0，12-09 镜像里才有 1.0.0，12-15 测试脚本才适配 1.0.0。每一步之间，nightly 的 SGLang 作业都是失败的。在这期间，PR 上的 NPU 检查只能报出导入错误，不能验证 SGLang 1.0.0 在 NPU 上是否可用。
+镜像里已经是 SGLang 1.0.0 之后，nightly 仍然失败，有下面三个原因。nightly 和 PR 检查使用同一个镜像标签，不是 nightly 没有用上新镜像。
+
+| 作业 | 时间 | 报错 | 原因 | 修复 |
+| --- | --- | --- | --- | --- |
+| 0.6B 的两个 SGLang 作业 | 12-09 至 12-12 | `SGLang only supports sm75 and above` | SGLang 服务启动时没有指定 NPU，选成了 CUDA 设备。torch_npu 的兼容层会让 SGLang 检测到 CUDA | #9153 修改 verl 的代码，在 NPU 上默认使用 NPU 设备和昇腾的注意力后端，12-13 合入 |
+| 30B SGLang 作业 | 12-09 至 12-14 | `Unexpected keyword argument 'enable_dp_attention'` | 测试脚本把这个参数传给 SGLang，SGLang 1.0.0 不接受 | #9189 从测试脚本里删掉这个参数，12-15 合入 |
+| 0.6B 的两个 SGLang 作业 | 12-13、12-14 | `'DriverConfig' object has no attribute '_active'` | verl 的融合交叉熵算子用了镜像里的 Triton 版本没有的接口。12-12 之前，这个问题被第一行的报错掩盖 | #9189 在 nightly 测试里关闭融合算子，12-15 合入 |
+
+GPU 侧一次 PR 就完成了升级。NPU 侧分了三步：12-07 代码开始要求 1.0.0，12-09 镜像里才有 1.0.0，12-13 和 12-15 才完成代码和测试脚本对新镜像的适配。每一步之间，nightly 的 SGLang 作业都是失败的。12-07 到 12-09 之间，PR 上的 NPU 检查只能报出导入错误，不能验证 SGLang 1.0.0 在 NPU 上是否可用。
 
 **nightly 使用的镜像与更新机制**
 
