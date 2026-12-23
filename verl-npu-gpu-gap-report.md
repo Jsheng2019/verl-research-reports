@@ -282,6 +282,16 @@ GPU 侧一次 PR 就完成了升级。NPU 侧分了三步：12-07 代码开始�
 
 逐项的证据和运行记录链接见 `notes/deps-examples.md`。
 
+**能不能把 NPU 依赖写进 requirements / pyproject**
+
+不能只靠把版本写进文件，原因有三点：
+
+- **PR 作业不读取仓库里的依赖文件。** NPU 工作流直接使用预构建镜像（如 `e2e_ppo_trainer_megatron_sglang_ascend.yml:66-67` 的 `latest-sglang-a3-ubuntu`），容器里只执行 `pip install --no-deps --no-build-isolation -e .` 安装被测代码（`:103, 200`）；没有任何 PR 工作流安装 `requirements-npu.txt`。镜像只在 push 到 main、每日定时或手动触发时构建（`docker-build-ascend-sglang-a3.yml:4-13`），`docker/ascend/**` 的改动不触发 PR 检查。现在改 `requirements-npu.txt` 不会改变 PR 作业的环境。
+- **大部分依赖不是 pip requirements 能表达的。** CANN 基础镜像按 CANN 版本和 A2/A3/A5 分开（`Dockerfile.ascend.sglang_9.1.0_a3:2`）；SGLang 在 NPU 上要克隆 v1.0.0 源码、把 `python/pyproject.toml` 换成 `python/pyproject_npu.toml`，再配 `torch-npu==2.10.0.post7` 安装（`:29,50,53`）；`sgl-kernel-npu` 是按 torch / Python / CANN / 硬件组合发布的预编译 zip（`:66`），另有 `mfcli kernel install --soc-version A3`（`:55`）；`requirements-npu.txt:23` 固定的 `triton-ascend==3.2.2` 装完还要被覆盖为 3.6.0.post2（`:112-113`）；34 个 Dockerfile 中有 26 个包含源码编译；vLLM 和 SGLang 两条路线的 torch、transformers 版本不同，却共用一个 `requirements-npu.txt`。
+- **上游有意把 uv 锁文件限定为 GPU。** `docs/start/install.rst:60-61` 写明 Ascend NPU 不在 uv 工作流内；`tests/special_sanity/check_uv_gpu_only.py:17-19` 的理由是 `uv.lock` 只解析 CUDA 后端，`vllm-ascend`、`sglang-ascend`、`mindspeed` 无法从锁文件获得；`pyproject.toml` 的 13 个 extras 没有 NPU，Ascend 工作流设置 `VERL_USE_UV: 0`。
+
+SGLang 1.0.0 的案例说明，问题不在“用镜像”本身，而在镜像版本和代码版本不在同一个 PR 里对齐。可行的方向：把每条路线的 Python 包精确版本从 Dockerfile 抽成仓库里的清单（按 vLLM / SGLang 分开）；把清单和 `docker/ascend/**` 加入 PR 路径过滤，在 PR 上构建受影响镜像或在现有镜像上补装变化的包，并校验镜像里的实际版本与清单一致；长期为 NPU 包建 wheel 索引和锁文件，锁的是 GPU 到 NPU 映射后的版本，而不是直接共用 GPU 的锁。详细分析见 `notes/deps.md` 第 2.6 节。
+
 ### 3.3 发布管理
 
 **Docker 镜像（NPU 领先）**

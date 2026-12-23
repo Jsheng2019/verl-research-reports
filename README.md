@@ -30,6 +30,7 @@
 | --- | --- |
 | 各版本的版本支持与依赖兼容矩阵（vLLM、torch 落后几个版本） | [主报告 3.1](verl-npu-gpu-gap-report.md#31-版本支持与依赖兼容矩阵)；证据 [notes/release-trend.md](notes/release-trend.md) |
 | 依赖管理：GPU 的锁文件与 NPU 的镜像 | [主报告 3.2 依赖管理](verl-npu-gpu-gap-report.md#32-依赖管理)；证据 [notes/deps.md](notes/deps.md) |
+| 为什么 NPU 依赖放在镜像里，不能像 GPU 一样写进 requirements / pyproject | [主报告 3.2「能不能把 NPU 依赖写进 requirements / pyproject」](verl-npu-gpu-gap-report.md#32-依赖管理)、[notes/deps.md 2.6](notes/deps.md#26-为什么没有把-npu-依赖写进-requirements--pyproject) |
 | SGLang 1.0.0 升级为什么跨了 8 天（时间线） | [notes/deps-examples.md 4.2 时间线](notes/deps-examples.md#42-时间线-已核实)；摘要见 [主报告 3.2](verl-npu-gpu-gap-report.md#32-依赖管理) |
 | nightly 镜像怎样构建和更新、为什么 CI 会停在旧镜像 | [补充报告 6.5 镜像构建](verl-guardianship-and-failures.md#65-镜像构建)、[notes/deps-examples.md 4.2](notes/deps-examples.md#42-时间线-已核实)、[5.4](notes/deps-examples.md#54-这种更新机制的问题-已核实) |
 | 镜像为什么制作失败、nightly 为什么缺少 `megatron.bridge` | [补充报告 6.5](verl-guardianship-and-failures.md#65-镜像构建)、[notes/failures-npu.md 6.1](notes/failures-npu.md#61-sglang-a3-镜像-09-29-至-12-01-的连续失败) |
@@ -80,7 +81,7 @@
 | 文件 | 内容 | 对应报告 |
 | --- | --- | --- |
 | [release-trend.md](notes/release-trend.md) | 发布节奏、release notes 逐版本统计、依赖版本表、镜像与发布流程 | 主报告 [3.1](verl-npu-gpu-gap-report.md#31-版本支持与依赖兼容矩阵)、[3.3](verl-npu-gpu-gap-report.md#33-发布管理)、[4](verl-npu-gpu-gap-report.md#4-历史趋势) |
-| [deps.md](notes/deps.md) | 依赖管理对照、按月提交数、dependabot 情况 | 主报告 [3.2](verl-npu-gpu-gap-report.md#32-依赖管理) |
+| [deps.md](notes/deps.md) | 依赖管理对照、按月提交数、dependabot 情况、为什么 NPU 依赖没有写进 requirements / pyproject | 主报告 [3.2](verl-npu-gpu-gap-report.md#32-依赖管理) |
 | [deps-examples.md](notes/deps-examples.md) | 依赖管理的具体实例、SGLang 升级的时间线、nightly 镜像的更新机制、镜像构建长期失败的原因、GPU 改动依赖文件时 NPU 侧的反应 | 主报告 [3.2](verl-npu-gpu-gap-report.md#32-依赖管理)；补充报告 [6.5](verl-guardianship-and-failures.md#65-镜像构建)、[8](verl-guardianship-and-failures.md#8-gpu-侧改动依赖文件时npu-侧能否提前发现) |
 | [pr-pipeline.md](notes/pr-pipeline.md) | 62 个工作流的建档表、成对工作流的逐项差异、PR 路由机制 | 主报告 [3.4](verl-npu-gpu-gap-report.md#34-pr-流水线) |
 | [nightly.md](notes/nightly.md) | 定时工作流的运行历史、job 级失败位置、回归判定机制、每日覆盖率采集任务、GPU 合入后测试与 NPU 对应工作流的对照 | 主报告 [3.5](verl-npu-gpu-gap-report.md#35-nightly-流水线与稳定性)；补充报告 [5.2](verl-guardianship-and-failures.md#52-npu-定时任务)、[7](verl-guardianship-and-failures.md#7-每日覆盖率采集任务) |
