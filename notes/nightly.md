@@ -83,6 +83,62 @@ GPU 没有定时任务，下表用 GPU 合入 main 后的 e2e 运行作参照，
 | 基线来源 | 不适用 | 配套仓库 `verl-ascend-recipe` 的 `baseline/a3/nightly_log/` 下的文本文件，运行时从 `main` 分支 HEAD 下载（`nightly_ascend.yml:48`、`:99-100`） | 脚本内固定值 |
 | 基线是否锁定版本 | 不适用 | 否，取的是 `main` 分支最新内容 | 不适用 |
 
+### 5.1 每日覆盖率采集任务（2026-12-23 补充）
+
+`coverage-collection-npu.yml` 不是回归门禁，也不检查覆盖率是否达标。它为 PR 选择 NPU 测试提供数据。工作流名称中的 precision 指精准选择测试，不是数值精度。
+
+工作方式［已核实，依据工作流文件和 `scripts/ci/coverage/README.md`］：
+
+- 每天 UTC 15:00 运行，也可以手动触发。它调用 PR 阶段使用的 14 个 NPU 测试工作流，传入 `coverage_mode: true`。这 14 个工作流是 `e2e_ascend`、`e2e_ppo_trainer_megatron_sglang_2_ascend`、`e2e_ppo_trainer_megatron_sglang_ascend`、`e2e_ppo_trainer_megatron_vllm_2_ascend`、`e2e_ppo_trainer_megatron_vllm_ascend`、`e2e_ppo_trainer_veomni_vllm_ascend`、`e2e_sft_llm_ascend`、`e2e_v1_separate_async_ascend`、`model_ascend`、`npu_unit_tests`、`reward_model_sglang_ascend`、`reward_model_vllm_ascend`、`sgl_ascend` 和 `vllm_ascend`。
+- 测试内容不变，只是在 coverage.py 下运行，记录每个工作流的测试步骤执行了 `verl/` 下的哪些代码。数据准备、安装和打包的命令不记录。
+- 结果汇总成“工作流到执行过的代码”的映射（`test_case_map.json`），连同源码快照发布为工件 `ascend-precision-map-<attempt>`，保留 14 天。有作业失败时，仍然发布不完整的映射。
+- PR 进来时，`precision-test-npu.yml` 取最近 14 天的映射，优先使用最新的完整映射，否则使用覆盖工作流最多的不完整映射。它找出执行过 PR 所改动代码的工作流，与路径规则（`scripts/ci/coverage/pr_paths.json`）取并集，每个选中的工作流运行一次，运行时不采集覆盖率。
+- 这 14 个工作流不带 `pull_request` 或 `push` 触发，只能由其他工作流调用。调用方有两个：这个采集任务和 PR 的路由工作流。它们合入 main 之后不会重跑，所以这个任务是它们每天在 main 上唯一的一次运行。任务的失败不阻塞任何事，通过标准仍然只是退出码。
+- 仓库的 README 写明 `worker_coverage_verified` 和 `selection_ready` 两项仍为 false：进程数不能证明每个 Ray actor 都被记录到。
+
+这个功能的改动历史：#8947（12-04）引入；#9083（12-09）减少工件的保留量；#9121（12-10）修复推荐结果丢失；#9243（12-15）把推荐范围扩展到所有不带 SGLang 的 PR 工作流；#9336（12-20）接入 SGLang 的 4 个工作流。在此之前每次采集调用 10 个工作流，此后是 14 个。
+
+运行情况［已核实］：
+
+- 12-04 到 12-22 每天运行一次，共 19 次。12 次全部作业通过，失败的是 12-08、12-15、12-16、12-17、12-19、12-20 和 12-21。
+- 12-22 的运行调用了 14 个工作流，24 个作业全部通过，发布的映射是完整的。
+- 12-15、12-16、12-17 和 12-21 的运行各有 1 个作业失败，12-20 有 3 个。汇总作业照常运行并发布不完整的映射，清理工件的作业被跳过。
+
+对 PR 测试选择的影响［已核实，样本 14 次］：
+
+抽查 12-21 13:07 至 12-22 18:00 已结束的 30 次路由运行，其中 14 次有路由记录，另外 16 次没有任何作业。路由记录是路由作业日志中以 `ascend_workflow_selection=` 开头的一行。
+
+| 路径规则选中的数量 | 覆盖率推荐中属于这 14 个工作流的数量 | 实际运行的数量 | 运行次数 |
+|---|---|---|---|
+| 0 | 0 | 0 | 2 |
+| 1 | 0 | 1 | 2 |
+| 1 | 1 | 1 | 1 |
+| 2 | 1 | 2 | 1 |
+| 13 | 2 | 13 | 2 |
+| 14 | 0 | 14 | 1 |
+| 14 | 13 | 14 | 3 |
+| 14 | 14 | 14 | 2 |
+
+- 14 次运行中，选择器都执行成功，实际运行的集合与只按路径规则得到的集合完全相同。覆盖率推荐的、属于这 14 个工作流的名称，都已经被路径规则选中。
+- 有 4 次运行中，覆盖率还推荐了这 14 个之外的名称，例如 `docker-build-ascend-a3.yml`、`nightly_ascend.yml`、`torchaudio_ascend.yml` 和 TPU 的工作流。路由器只调用配置过的 14 个工作流，这些名称被忽略。
+- 路径规则本身很宽：14 次运行中有 6 次选中了全部 14 个工作流。并集只能增加不能减少，所以覆盖率数据在这个样本里没有让任何 PR 多跑或者少跑测试。
+- 样本只有两天的 14 次运行，不能推广到所有 PR。
+
+这 14 次运行使用的基线映射来自 12-20、12-21 和 12-22 的采集，其中前两次的映射不完整。
+
+PR 阶段的执行率是这个功能起作用的前提。12-21 02:43 至 12-23 05:37 的 200 次路由运行［已核实］：
+
+| 结论 | 运行次数 |
+|---|---|
+| 等待批准 | 132 |
+| 失败，没有任何作业 | 41 |
+| 失败，作业运行之后失败 | 8 |
+| 成功 | 14 |
+| 取消 | 3 |
+| 尚未结束 | 2 |
+
+数据与脚本：`data/ci-q/` 下的 `router_runs.json`、`router_records.json`、`collection_runs.json` 和 `collection_details.json`；脚本是 `scripts/ci-q/` 下的 `router_runs.py` 和 `collection_runs.py`。
+
 ## 6. 运行历史与稳定性
 
 ### 6.1 定时运行（2026-11-07 至 2026-12-22）[已核实]

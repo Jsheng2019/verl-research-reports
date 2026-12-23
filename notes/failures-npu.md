@@ -10,7 +10,7 @@
 - 对象：`verl-project/verl` 仓库 12 个 NPU 相关工作流的定时运行，以及 15 个 NPU 工作流的 `pull_request` 事件运行。
 - 方法：REST 接口取运行列表和 job 列表；失败的 job 下载完整日志后按报错特征归类。PR 事件运行最初按工作流取到的前 1000 条有截断，已按周拆窗补齐，现在 15 个工作流都无截断。
 - REST 调用约 900 次（上限 3000），没有使用 GraphQL 和搜索接口。
-- 原始数据在 `data/npu-failures/`，脚本在 `scripts/failures-npu/`。逐 job 的归类结果在 `data/npu-failures/final_causes.json`。
+- 原始数据在 `data/npu-failures/`，脚本在 `scripts/failures-npu/`。逐 job 的归类结果在 `data/npu-failures/final_causes.json`。基线检查的逐次明细（`baseline_detail.json`、`baseline_figures.txt`、`nightly_table.json`）在 `data/ci-q/`，由 `scripts/ci-q/` 下的脚本从上述日志解析得到。
 - 与指令的偏差：指令要求 PR 失败运行抽样不超过 80 个。三类归类按 80 个执行；此外为了估计“未执行”运行的比例，另对 296 个失败运行只取了 job 列表（没有取日志），这一步超出了 80 个的上限。
 
 ## 2. 定时任务成功率（已核实）
@@ -102,30 +102,78 @@
 
 - **“没有可解析的指标”不是独立原因。** 有 23 个作业在基线检查步骤报“训练日志中没有可解析的指标”，日志显示训练本身已经崩溃，上表按真实原因归类。
 - **SGLang 不兼容的具体报错**（4 种，归为一类）：`RuntimeError: SGLang only supports sm75 and above.`、`AttributeError: 'DriverConfig' object has no attribute '_active'`、`TypeError: 'NoneType' object is not subscriptable`、`ImportError: cannot import name 'admin_auth_headers'`。
-- **内存超限的基线失败为 0 次。** 所有基线检查里内存指标的差值都是 0 或负数。
+- **内存超限的基线失败为 0 次。** 62 次基线不达标中，内存实际值与基线的差值最大是 +0.41 GB，其余为 0 或负数。
 
 ## 4. 基线检查失败
 
-检查脚本（`verl-ascend-recipe/baseline/check_npu.py`）把第 5 至 14 步的平均值和基线文件比较：内存最多多 1 GB，吞吐最多降 5%，单步耗时最多升 5%，`critic/rewards/mean` 差值绝对值不超过 0.05，`training/rollout_probs_diff_mean` 变化不超过 5%。
+### 4.1 检查的内容
 
-### 4.1 各作业情况（已核实，取自日志中的指标行）
+主 nightly 的 12 个作业中有 5 个做基线检查：`ppo-qwen3-8b-fsdp-vllm`、`grpo_qwen3_vl_8b_Instruct_fsdp2_vllm`、`gspo-qwen3-8b-fsdp2-vllm`、`gspo-qwen3-30b-megatron-vllm` 和 `grpo-qwen3-30b-megatron-sglang`。其余 7 个作业只看退出码。GLM-5.2 多机 nightly 也做基线检查。DAPO 作业的检查被注释掉了，注释写的原因是性能指标不稳定。
 
-| 作业 | 基线目录 | 失败次数 | 失败的指标 |
+检查脚本（`verl-ascend-recipe/baseline/check_npu.py`）和基线文件在配套仓库的 `baseline/` 目录下，nightly 运行时从 `main` 分支下载。脚本从训练日志中取出 5 个指标，逐项与基线文件比较。任何一项不达标，作业就失败。
+
+| 指标 | 取值方式 | 通过条件 | 判定方向 |
 |---|---|---|---|
-| ppo-qwen3-8b-fsdp-vllm | a2 | 15 | 吞吐 −18.8% 至 +9.0%，单步耗时 −10.0% 至 +19.7%，rewards 差值 −0.06 至 +0.14，probs_diff −7.6% 至 +5.2%（各项在不同日期越界） |
-| ppo-qwen3-8b-fsdp-vllm | a3 | 7 | 只有 `critic/rewards/mean`：当前 0.386 至 0.442，基线 0.332；吞吐反而高 0.8% 至 8.4% |
-| grpo_qwen3_vl_8b | a2 | 17 | 11-24 至 11-30 吞吐最多降 7.7%、单步耗时最多升 6.2%；12-01 至 12-13 `rollout_probs_diff_mean` 最多降 13.9% |
-| gspo-qwen3-8b | a2 | 12 | `rollout_probs_diff_mean` 降 8.8% 至 10.6%（当前约 0.0041，基线 0.00457） |
-| gspo-qwen3-30b | a3 | 1 | 12-16 `rollout_probs_diff_mean` 降 5.19%，刚过 5% 的阈值 |
-| GLM-5.2 多机 | a3 | 8 | 每天 `rollout_probs_diff_mean` 当前约 0.54、基线 0.0052；其中 7 天 `critic/rewards/mean` 差值 0.053 至 0.126 |
+| 内存 `actor/perf/max_memory_allocated_gb` | 最后一步的值 | 不超出基线 1 GB | 单向，只拦升高 |
+| 吞吐 `perf/throughput` | 第 5 至 14 步的平均值 | 下降不超过 5% | 单向，只拦变慢 |
+| 单步耗时 `timing_s/step` | 第 5 至 14 步的平均值 | 上升不超过 5% | 单向，只拦变慢 |
+| 奖励 `critic/rewards/mean` | 第 5 至 14 步的平均值 | 与基线相差不超过 0.05 | 双向 |
+| rollout 概率差 `training/rollout_probs_diff_mean` | 第 5 至 14 步的平均值 | 相对变化不超过 5% | 双向 |
 
-### 4.2 读取 A2 基线的问题及其修复
+内存只在最后一步取值，并且只拦升高。脚本注释写明的原因是 rollout 采样每晚有约 3 GB 的波动，占用降低不算回退。
+
+### 4.2 各作业的结果（已核实，取自日志中的指标行）
+
+数据窗口内主 nightly 的每个作业排了 30 次运行（11-23 至 12-22，每天 1 次）。11-23 的运行在容器初始化时被取消，没有计入下表。
+
+| 作业 | 实际运行 | 通过 | 基线不达标 | 不达标的指标和次数 |
+|---|---|---|---|---|
+| ppo-qwen3-8b-fsdp-vllm | 29 | 4 | 24 | rewards 21，probs_diff 12，吞吐 6，单步耗时 6 |
+| grpo_qwen3_vl_8b | 29 | 11 | 17 | probs_diff 12，吞吐 5，单步耗时 3 |
+| gspo-qwen3-8b | 29 | 14 | 12 | probs_diff 12 |
+| gspo-qwen3-30b | 25 | 23 | 1 | probs_diff 1 |
+| grpo-qwen3-30b-megatron-sglang | 29 | 7 | 0 | 22 次失败都发生在训练阶段，没有产出指标 |
+| GLM-5.2 多机 | 9 | 0 | 8 | probs_diff 8，rewards 7 |
+
+一次运行可以同时有多项不达标，所以各项次数之和大于作业数。把多机 nightly 算在内，共有 62 次基线不达标：probs_diff 45 次，rewards 28 次，吞吐 11 次，单步耗时 9 次，内存 0 次。62 次中内存的实际值最多只比基线高 0.41 GB（gspo-qwen3-8b，12-01）。
+
+做基线检查的 5 个主 nightly 作业实际运行 141 次，通过 59 次。只看退出码的 7 个作业运行 203 次，通过 158 次。
+
+### 4.3 各项不达标的具体数值（已核实）
+
+| 作业 | 指标 | 日期范围 | 次数 | 实际值 | 基线 | 差值或变化 |
+|---|---|---|---|---|---|---|
+| grpo_qwen3_vl_8b | probs_diff | 12-01 至 12-13 | 12 | 0.00468 至 0.00481 | 0.00543（A2） | −11.5% 至 −13.9% |
+| gspo-qwen3-8b | probs_diff | 12-01 至 12-13 | 12 | 0.00409 至 0.00417 | 0.00457（A2） | −8.8% 至 −10.6% |
+| ppo-qwen3-8b | probs_diff | 11-25 至 12-13 | 12 | 0.00406 至 0.00463 | 0.00440（A2） | −7.6% 至 +5.2% |
+| ppo-qwen3-8b | rewards | 11-25 至 12-13 | 14 | 0.277 至 0.470 | 0.332 | −0.056 至 +0.138 |
+| ppo-qwen3-8b | rewards | 12-14 至 12-21 | 7 | 0.386 至 0.442 | 0.332 | +0.054 至 +0.110 |
+| ppo-qwen3-8b | 吞吐 | 11-25 至 12-07 | 6 | 55.7 至 57.1 | 68.56 | −16.7% 至 −18.8% |
+| ppo-qwen3-8b | 单步耗时 | 11-25 至 12-07 | 6 | 85.3 至 89.6 秒 | 74.86 秒 | +14.0% 至 +19.7% |
+| grpo_qwen3_vl_8b | 吞吐 | 11-24 至 11-30 | 5 | 149.1 至 152.8 | 161.6 | −5.4% 至 −7.7% |
+| grpo_qwen3_vl_8b | 单步耗时 | 11-24 至 11-28 | 3 | 91.3 至 92.2 秒 | 86.75 秒 | +5.3% 至 +6.2% |
+| gspo-qwen3-30b | probs_diff | 12-16 | 1 | 0.00531 | 0.00560 | −5.19% |
+| GLM-5.2 多机 | probs_diff | 12-14 至 12-22 | 8 | 0.539 至 0.549 | 0.00521 | 相差约 100 倍 |
+| GLM-5.2 多机 | rewards | 12-14 至 12-22 | 7 | −0.800 至 −0.727 | −0.673 | −0.126 至 −0.053 |
+
+ppo-qwen3-8b-fsdp-vllm 通过的 4 次运行中，rewards 与基线的差值分别是 +0.049（11-24）、+0.010（11-26）、+0.030（12-20）和 +0.043（12-22）。
+
+### 4.4 失败的四种情况
+
+1. **读错基线，已修复：24 次。** 见 4.5 节。
+2. **基线过旧：ppo-qwen3-8b-fsdp-vllm 的 rewards。** 基线 0.332 是 2026-08-24 采集的（配套仓库提交 f2920b4），此后没有更新。12-14 之后的 9 次运行中，rewards 的实际值是 0.363 至 0.442，全部高于基线，7 次超出阈值。同期的吞吐比基线高 0.8% 至 8.4%。
+3. **基线与运行条件不一致：GLM-5.2 多机 nightly，8 次。** 基线是 11-03 采集的（提交 1fb61b8），12-03 只调高了内存一项（提交 2fce7c4）。
+4. **吞吐和单步耗时不达标：11 次运行。** 全部发生在 11-24 至 12-07，12-07 之后没有再出现。原因未能核实。
+
+rewards 和 probs_diff 是双向判定，数值变好也会失败。probs_diff 的基线只有 0.004 至 0.006，5% 的相对阈值很容易触发。
+
+### 4.5 读取 A2 基线的问题及其修复
 
 - **问题（已核实）。** 12-13 之前，nightly 作业在 A3 机器上运行，却读取 `a2/nightly_log/…` 目录下的基线。例如 [46932160959](https://github.com/verl-project/verl/actions/runs/46932160959)（12-02）的日志里基线地址是 `…/a2/nightly_log/run_ppo_qwen3-8b_fsdp_npu/…`。
 - **修复涉及两个提交。** 配套仓库 [verl-ascend-recipe#219](https://github.com/verl-project/verl-ascend-recipe/pull/219)（12-13）发布 A3 基线并重新校准 probs_diff；主仓 [#9187](https://github.com/verl-project/verl/pull/9187)（12-14）把 4 处基线路径从 `a2/` 改为 `a3/`。
 - **修复后的效果（已核实）。** grpo_qwen3_vl_8b 和 gspo-qwen3-8b 的 probs_diff 失败在 12-13 之后没有再出现。
 - **A3 基线文件只改了一个值（已核实，本地克隆比对）。** ppo、gspo-qwen3-8b、qwen3_vl 三个作业的 A3 基线文件与 A2 文件相比，只有 `training/rollout_probs_diff_mean` 一行不同；内存、吞吐、单步耗时、rewards 四个值与 A2 文件完全相同。ppo 的 A2 与 A3 文件对比见 [49598391575](https://github.com/verl-project/verl/actions/runs/49598391575)（12-15）：基线地址已是 `a3/`，但内存基线仍是 22.23 GB，实际为 15.17 GB；rewards 基线仍是 0.332。
-- **因此 ppo 仍然每天失败（已核实）。** 12-14 至 12-21 的 8 次运行中有 7 次只因 `critic/rewards/mean` 越界而失败。
+- **因此 ppo 仍然每天失败（已核实）。** 12-14 至 12-22 的 9 次运行中有 7 次只因 `critic/rewards/mean` 越界而失败。
 - **GLM-5.2 多机基线与当前结果差距很大。** probs_diff 相差约 100 倍，吞吐高 41% 至 48%，单步耗时低 26% 至 32%，而内存完全相等。这个作业 12-14 才加入，9 次全部失败，窗口内没有通过记录（[49342704074](https://github.com/verl-project/verl/actions/runs/49342704074) 至 [51117398358](https://github.com/verl-project/verl/actions/runs/51117398358)）。基线是否在相同配置下采集，未能核实。
 
 ## 5. 训练与环境失败的时间线和提交对照
@@ -220,5 +268,6 @@ PR 阶段作业从触发到开始运行：中位数 67 分钟，90 分位 1,082 
 - 7 个执行过的抽样失败运行和 36 个未执行的抽样失败运行对应不到 PR，无法判断 PR 的状态。
 - `SyntaxError`、HCCL error code 7、12-18 的 quick_start Megatron SGLang 失败、12-20 coverage 的两个失败，根因没有定位。
 - GLM-5.2 多机基线的采集条件，以及 12-17 至 12-21 三个基础镜像构建失败的具体原因。
+- `ppo-qwen3-8b` 和 `grpo_qwen3_vl_8b` 的吞吐、单步耗时基线是在什么条件下采集的，以及 11-24 至 12-07 低于基线、之后恢复的原因。
 - CI 实际使用的镜像版本是否因构建失败而停滞。
 - GPU 侧的看护机制和成功率由另一个分析负责，本文没有涉及。
