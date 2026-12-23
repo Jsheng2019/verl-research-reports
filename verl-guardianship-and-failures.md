@@ -10,6 +10,39 @@
 
 标记含义：✓ 做得好，机制有效；△ 有机制，但没有充分发挥作用；✗ 缺失或基本无效。
 
+## 目录
+
+- [1. 结论摘要](#1-结论摘要)
+  - [1.1 看护机制概览](#11-看护机制概览)
+- [2. GPU 侧的看护机制](#2-gpu-侧的看护机制)
+  - [2.1 三个阶段](#21-三个阶段)
+  - [2.2 失败之后没有自动跟进](#22-失败之后没有自动跟进)
+  - [2.3 PR 阶段的执行情况](#23-pr-阶段的执行情况)
+  - [2.4 为什么 PR 阶段和合入后各触发一次](#24-为什么-pr-阶段和合入后各触发一次)
+- [3. GPU 为什么没有 nightly](#3-gpu-为什么没有-nightly)
+- [4. 看护范围](#4-看护范围)
+  - [4.1 合入 main 之后覆盖了什么](#41-合入-main-之后覆盖了什么)
+  - [4.2 合入之后没有被验证的内容](#42-合入之后没有被验证的内容)
+  - [4.3 与 NPU 的对照](#43-与-npu-的对照)
+  - [4.4 测试覆盖是否齐全](#44-测试覆盖是否齐全)
+- [5. 近一个月的成功率](#5-近一个月的成功率)
+  - [5.1 GPU 合入 main 之后](#51-gpu-合入-main-之后)
+  - [5.2 NPU 定时任务](#52-npu-定时任务)
+  - [5.3 GPU 失败之后多久转绿](#53-gpu-失败之后多久转绿)
+  - [5.4 被取消的 GPU 运行](#54-被取消的-gpu-运行)
+- [6. NPU 侧近一个月的失败原因](#6-npu-侧近一个月的失败原因)
+  - [6.1 主 nightly 的逐日结果](#61-主-nightly-的逐日结果)
+  - [6.2 失败原因](#62-失败原因)
+  - [6.3 基线检查](#63-基线检查)
+  - [6.4 失败的时间段与对应的提交](#64-失败的时间段与对应的提交)
+  - [6.5 镜像构建](#65-镜像构建)
+  - [6.6 PR 阶段的 NPU 检查](#66-pr-阶段的-npu-检查)
+- [7. 每日覆盖率采集任务](#7-每日覆盖率采集任务)
+- [8. GPU 侧改动依赖文件时，NPU 侧能否提前发现](#8-gpu-侧改动依赖文件时npu-侧能否提前发现)
+- [9. 对比得出的结论](#9-对比得出的结论)
+- [10. 未能核实的事项](#10-未能核实的事项)
+- [附录：证据](#附录证据)
+
 ## 1. 结论摘要
 
 1. **GPU 的看护方式是“每次合入都跑”。** 代码合入 main 之后，同一批测试工作流会自动重跑。近一个月 main 有 158 次推送，GPU 的 10 个端到端工作流共运行 987 次，成功率是 72%，不含被取消的运行是 89%。失败之后到下一次成功的中位间隔在 3 到 56 小时之间，多数在 10 小时以内。
@@ -314,7 +347,7 @@ Kimi-K3 多机 nightly 的定时触发是 2026-12-22 才加入的，只有 1 次
 | 代码或依赖的缺陷 | 测试脚本改坏了镜像里的 SGLang 源码 | 2 | 12-07 和 12-08 | 测试脚本按行号修改 SGLang 的源码，之后报 `SyntaxError`，见主报告 3.2 节 |
 | 合计 | | 77 | | |
 
-`megatron.bridge` 缺失的开始时间早于统计窗口（2026-12-23 补充，已核实）。窗口内的 26 个作业（11-24 至 12-06）只是因为窗口从 11-23 开始。向前抽查 nightly 运行：09-29 至 10-08 的 `grpo-qwen3-30b-megatron-sglang` 作业先报 `HFValidationError`（模型路径错误）；10-09 起报 `No module named 'megatron.bridge'`（运行 [37964596677](https://github.com/verl-project/verl/actions/runs/37964596677) 的作业 113935662191），10-15、11-01、11-10、11-20 抽到的作业也是同一个报错（作业 116561315534、124917154115、129989091352、136440218292），`quick_start_qwen3_0_6b_megatron_sglang` 在 11-20 同样是这个报错（作业 136472921697）。原因见 6.5 节。
+`megatron.bridge` 缺失的开始时间早于统计窗口（已核实）。窗口内的 26 个作业（11-24 至 12-06）只是因为窗口从 11-23 开始。向前抽查 nightly 运行：09-29 至 10-08 的 `grpo-qwen3-30b-megatron-sglang` 作业先报 `HFValidationError`（模型路径错误）；10-09 起报 `No module named 'megatron.bridge'`（例如运行 [37964596677](https://github.com/verl-project/verl/actions/runs/37964596677) 的作业 113935662191），10-15 至 11-20 抽查到的作业报同一错误。原因见 6.5 节，抽查的作业号和日期见 `notes/failures-npu.md` 第 3 节。
 
 SGLang 版本或接口不兼容的 22 个作业有四种报错：
 
@@ -410,7 +443,7 @@ training/rollout_probs_diff_mean:0.00411193
 
 | 现象 | 时间 | 相关提交 | 把握 |
 | --- | --- | --- | --- |
-| 两个 Megatron 作业报 `No module named 'megatron.bridge'`；窗口内 11-24 至 12-06 有 26 次，实际从 10-09 开始 | 10-09 至 12-06 | 09-29 合入的 #8051 把 SGLang 8.5 Dockerfile 的 Megatron-LM 换成要求 Python 3.12 的 `core_v0.18.0`，基础镜像仍是 Python 3.11，SGLang A3 镜像的每日构建 09-29 至 12-01 全部失败，标签停在 09-28 的旧镜像（只有 legacy mbridge）。12-07 02:10 合入的 #8955 把 `latest-sglang-a3-ubuntu` 指向 CANN 9.1.0 镜像（Python 3.12，带 Megatron-Bridge v0.5.0）后报错消失 | 报错、作业包列表和构建日志已核实，见 6.5 节 |
+| 两个 Megatron 作业报 `No module named 'megatron.bridge'`；窗口内 11-24 至 12-06 有 26 次，实际从 10-09 开始 | 10-09 至 12-06 | 09-29 合入的 #8051 换入要求 Python 3.12 的 `megatron-core`，基础镜像仍是 Python 3.11，SGLang A3 镜像每天构建失败，标签停在 09-28 的旧镜像（只有 legacy mbridge）。12-07 02:10 合入的 #8955 切换到 CANN 9.1.0 镜像（带 Megatron-Bridge v0.5.0）后报错消失 | 报错和根因已核实，见 6.5 节 |
 | HCCL 初始化失败，错误码 7 | 11-24 至 11-28 | 没有找到对应的提交 | 原因未能核实 |
 | 作业运行满 180 分钟后被取消 | 11-26 至 11-29 | 不适用 | 是否卡在同一位置未能核实 |
 | 30B SGLang 作业报 Python 语法错误 | 12-07 和 12-08 | 测试脚本按行号修改镜像里 SGLang 的源码，行号与当时镜像里的版本对不上，把文件改坏。12-15 合入 #9189，删除了这个补丁 | 报错和原因均已核实，见主报告 3.2 节的案例 |
@@ -426,12 +459,12 @@ training/rollout_probs_diff_mean:0.00411193
 ### 6.5 镜像构建
 
 - **SGLang 镜像的成功率是 23%。** A2 和 A3 的每日构建结果逐日相同：11-23 到 12-01 失败，12-02 到 12-06 成功，12-07 到 12-20 失败，12-21 起成功。12-21 合入了 #9303，与恢复的时间吻合（归因是推断）。向前续查，A3 的定时构建从 09-29 到 12-01 共 62 次失败、2 次取消，没有成功；最后一次成功是 09-28 16:05 的构建。
-- **09-29 至 12-01 连续失败的根因是基础镜像的 Python 版本与 Megatron-LM 不匹配（2026-12-23 补充，已核实）。** 09-29 合入的 #8051 把 SGLang 8.5 的 Dockerfile 里的 Megatron-LM 从 `core_r0.16.0`（配 `pip install mbridge`）换成 `core_v0.18.0` + MindSpeed-Bridge + Megatron-Bridge。`megatron-core` 0.18 要求 Python >= 3.12，而 SGLang 8.5 的基础镜像是 `cann:8.5.0-a3-ubuntu22.04-py3.11`（Python 3.11.14），构建在 `pip install -e Megatron-LM` 一步报 `ERROR: Package 'megatron-core' requires a different Python: 3.11.14 not in '>=3.12'` 后中止。同时期 vLLM 的 A3 镜像用 Python 3.12 的 CANN 9.1.0 基础镜像，构建正常。抽样的 12 个失败定时构建中 10 个是这个错误，另外 2 个是其他原因（10-10 下载 `transformers-5.3.0` 返回 404，11-10 是 HTTP/2 连接错误；09-29 那次的构建日志显示 arm64 模拟的 `apt-get` 步骤失败）。
+- **09-29 至 12-01 连续失败的根因是基础镜像的 Python 版本与 Megatron-LM 不匹配（已核实）。** 09-29 合入的 #8051 把 SGLang 8.5 的 Dockerfile 里的 Megatron-LM 从 `core_r0.16.0`（配 `pip install mbridge`）换成 `core_v0.18.0` + MindSpeed-Bridge + Megatron-Bridge。`megatron-core` 0.18 要求 Python >= 3.12，而 SGLang 8.5 的基础镜像是 `cann:8.5.0-a3-ubuntu22.04-py3.11`（Python 3.11.14），构建在 `pip install -e Megatron-LM` 一步报 `ERROR: Package 'megatron-core' requires a different Python: 3.11.14 not in '>=3.12'` 后中止。同时期 vLLM 的 A3 镜像用 Python 3.12 的 CANN 9.1.0 基础镜像，构建正常。抽样的 12 个失败定时构建中 10 个是这个错误，另外 2 个是其他原因（10-10 下载 `transformers-5.3.0` 返回 404，11-10 是 HTTP/2 连接错误；09-29 那次的构建日志显示 arm64 模拟的 `apt-get` 步骤失败）。
 - **12-02 起恢复，12-07 换上带 Megatron-Bridge 的镜像。** 12-02 合入的 #8937 把 CANN 8.5 的 SGLang Dockerfile 改为 v0.9.1 的依赖栈（Megatron-LM `core_r0.16.0` 对应的提交 `ddc0d677`、mbridge），构建恢复成功，但这个镜像只配 v0.9.1 代码，不含 `megatron.bridge`。11-30 合入的 #8890 新增 CANN 9.1.0 的 SGLang 镜像（Python 3.12，带 MindSpeed-Bridge 和 Megatron-Bridge v0.5.0）；12-07 02:10 合入的 #8955 把它发布到 `latest-sglang-a3-ubuntu` 标签。
 - **基础镜像连续 7 天构建失败。** A2、A3、A5 三个基础镜像从 12-16 到 12-22 连续失败。
 - **抽到的报错**：依赖要求的 Python 版本与镜像不符；从 gitcode 下载 torch_npu 时返回 HTTP 418；vllm-ascend 依赖的预发布版本 `memfabric-hybrid` 不存在；Docker Hub 返回限流；基础镜像的标签不存在；Ubuntu 软件源正在同步。
 
-CI 确实因此停留在旧版本上（2026-12-23 核实）：12-06 及之前 nightly 的 SGLang 作业包列表是 Python 3.11.14、torch 2.8.0、sglang 0.5.10、transformers 5.12.1、mbridge 0.15.1、megatron-core 0.16.2（作业 138626960080，11-24），与 #8051 之前的 Dockerfile 栈一致；12-07 起换成 Python 3.12.13、sglang 0.5.20、已安装 megatron-bridge 的 CANN 9.1.0 镜像。镜像的更新机制和这段时间的详细时间线，见主报告 3.2 节的案例和 `notes/deps-examples.md`。
+CI 确实因此停留在旧版本上：12-06 及之前 nightly 的 SGLang 作业包列表是 Python 3.11.14、torch 2.8.0、sglang 0.5.10、transformers 5.12.1、mbridge 0.15.1、megatron-core 0.16.2（作业 138626960080，11-24），与 #8051 之前的 Dockerfile 栈一致；12-07 起换成 Python 3.12.13、sglang 0.5.20、已安装 megatron-bridge 的 CANN 9.1.0 镜像。镜像的更新机制和这段时间的详细时间线，见主报告 3.2 节的案例和 `notes/deps-examples.md`。
 
 ### 6.6 PR 阶段的 NPU 检查
 

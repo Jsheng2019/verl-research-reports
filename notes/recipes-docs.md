@@ -1,6 +1,34 @@
 # verl 社区 GPU 与 NPU 差距调研：recipe 对比与文档提及差距
 
+> 对应报告：主报告 [3.8 recipe](../verl-npu-gpu-gap-report.md#38-recipe)、[3.9 文档与 release notes 中的提及差距](../verl-npu-gpu-gap-report.md#39-文档与-release-notes-中的提及差距)
+
 调研日期：2026-12-22。只读调研，未运行任何 recipe。
+
+## 目录
+
+- [0. 口径与数据快照](#0-口径与数据快照)
+- [1. recipe 对比](#1-recipe-对比)
+  - [1.1 仓库概况](#11-仓库概况)
+  - [1.2 目录对应关系](#12-目录对应关系)
+  - [1.3 两份 DAPO recipe 已经分叉](#13-两份-dapo-recipe-已经分叉)
+  - [1.4 如何安装 verl](#14-如何安装-verl)
+  - [1.5 CI 工作流](#15-ci-工作流)
+  - [1.6 baseline 与 tests](#16-baseline-与-tests)
+  - [1.7 主仓如何引用两者](#17-主仓如何引用两者)
+  - [1.8 维护活跃度（按月提交数）](#18-维护活跃度按月提交数)
+  - [1.9 实际覆盖范围](#19-实际覆盖范围)
+- [2. 文档提及差距](#2-文档提及差距)
+  - [2.1 数量概览](#21-数量概览)
+  - [2.2 能力在 NPU 上已核实支持、文档只提 GPU 的位置](#22-能力在-npu-上已核实支持文档只提-gpu-的位置)
+  - [2.3 疑似支持但未核实](#23-疑似支持但未核实)
+  - [2.4 只适用于 NVIDIA、不提 NPU 属于合理情况](#24-只适用于-nvidia不提-npu-属于合理情况)
+  - [2.5 提到昇腾的主线文档](#25-提到昇腾的主线文档)
+- [3. 入口可达性](#3-入口可达性)
+- [4. 昇腾教程中英文对等性](#4-昇腾教程中英文对等性)
+- [5. 差距清单（按影响排序）](#5-差距清单按影响排序)
+- [6. 未能核实的事项](#6-未能核实的事项)
+- [7. 范围外观察](#7-范围外观察)
+- [8. 方法](#8-方法)
 
 ## 0. 口径与数据快照
 
@@ -132,7 +160,7 @@ NPU recipe 仓库的 PR 级单元测试覆盖面比 GPU recipe 仓库大，这�
 - 按提交邮箱域名统计：NPU 仓库中 `huawei.com` 88 个、`h-partners.com` 8 个；GPU 仓库中 `bytedance.com` 4 个、`nvidia.com` 10 个、`google.com` 11 个、`huawei.com` 4 个。
 - NPU 仓库 19 个有顶层 README 的目录中，有 8 个以中文为主；GPU 仓库 36 个中只有 1 个（`async_flow`，中英双语）。
 
-### 1.9 实际覆盖范围（2026-12-23 补充）
+### 1.9 实际覆盖范围
 
 1.2 节按目录和仓库归属比较。这一节按每个 recipe 的 README 和启动脚本里实际指定的内容重新归类：算法（`algorithm.adv_estimator`）、训练后端（`actor_rollout_ref.actor.strategy`）、推理引擎（`rollout.name`）、模型路径、数据、节点数和功能开关。脚本只读，没有执行。数据在 `data/ci-q/recipe_inventory.json`、`data/ci-q/recipe_scripts.json`，脚本在 `scripts/ci-q/`（`recipe_inventory.py`、`recipe_scripts.py`、`recipe_hw.py`、`recipe_scale.py`、`readme_purpose.py`）。
 

@@ -1,8 +1,39 @@
 # verl 依赖管理的具体实例：GPU 的锁文件与 NPU 的镜像
 
+> 对应报告：主报告 [3.2 依赖管理](../verl-npu-gpu-gap-report.md#32-依赖管理)；补充报告 [6.5 镜像构建](../verl-guardianship-and-failures.md#65-镜像构建)、[8 GPU 侧改动依赖文件时，NPU 侧能否提前发现](../verl-guardianship-and-failures.md#8-gpu-侧改动依赖文件时npu-侧能否提前发现)
+
 调研日期：2026-12-23。基线：上游 `verl-project/verl` main @ `4323e8ec`。本文件引用的仓库文件在 `45a81b6e` 与 `4323e8ec` 之间没有变化，行号对两个提交都适用。运行记录来自 GitHub Actions 接口和作业日志。本文件是主报告 3.2 节“实例”和“案例”两部分的证据。
 
 标注约定：**[已核实]** 表示有文件行号、接口结果或日志原文支撑；**[推断]** 表示依据机制推理、没有直接看到；**[未能核实]** 表示现有材料不足。
+
+## 目录
+
+- [1. 结论概览](#1-结论概览)
+- [2. GPU 侧：锁文件怎样让依赖变更在 PR 中得到验证](#2-gpu-侧锁文件怎样让依赖变更在-pr-中得到验证)
+  - [2.1 机制](#21-机制-已核实)
+  - [2.2 实例一：#9078，依赖升级在 PR 里被完整测试](#22-实例一9078依赖升级在-pr-里被完整测试-已核实)
+  - [2.3 实例二：#9229，依赖问题在 PR 上报错，但没有阻止合入](#23-实例二9229依赖问题在-pr-上报错但没有阻止合入-已核实)
+  - [2.4 抽查的 9 个依赖 PR](#24-抽查的-9-个依赖-pr-已核实)
+  - [2.5 锁文件管不到的地方](#25-锁文件管不到的地方-已核实)
+- [3. NPU 侧：依赖分散在多处，版本互相矛盾](#3-npu-侧依赖分散在多处版本互相矛盾)
+  - [3.1 依赖写在哪些地方](#31-依赖写在哪些地方-已核实)
+  - [3.2 同一个包的版本互相矛盾](#32-同一个包的版本互相矛盾-已核实)
+  - [3.3 依赖文件的改动不在 PR 中验证](#33-依赖文件的改动不在-pr-中验证-已核实)
+  - [3.4 冲突到运行时才发现的例子](#34-冲突到运行时才发现的例子-已核实)
+  - [3.5 GPU 侧改动依赖文件时，NPU 侧的反应](#35-gpu-侧改动依赖文件时npu-侧的反应-已核实)
+- [4. 案例：SGLang 升级到 1.0.0](#4-案例sglang-升级到-100)
+  - [4.1 两条更新线](#41-两条更新线)
+  - [4.2 时间线](#42-时间线-已核实)
+  - [4.3 从时间线得到的结论](#43-从时间线得到的结论)
+  - [4.4 镜像里是 SGLang 1.0.0 之后 nightly 仍然失败的原因](#44-镜像里是-sglang-100-之后-nightly-仍然失败的原因-已核实)
+  - [4.5 测试脚本为什么用 sed 修改 SGLang 的源码](#45-测试脚本为什么用-sed-修改-sglang-的源码-已核实)
+- [5. nightly 使用的镜像与更新机制](#5-nightly-使用的镜像与更新机制)
+  - [5.1 nightly 使用什么镜像](#51-nightly-使用什么镜像-已核实)
+  - [5.2 镜像怎样构建和发布](#52-镜像怎样构建和发布-已核实)
+  - [5.3 CI 使用的镜像怎样更新](#53-ci-使用的镜像怎样更新-已核实-未能核实)
+  - [5.4 这种更新机制的问题](#54-这种更新机制的问题-已核实)
+- [6. 未能核实的事项](#6-未能核实的事项)
+- [附：证据与脚本](#附证据与脚本)
 
 ## 1. 结论概览
 
@@ -118,14 +149,14 @@ ValueError: The total number of <|image_pad|> tokens in the prompts should be th
 - `.github/workflows/` 下没有任何工作流引用 `requirements-npu.txt`、`install_vllm_mcore_npu.sh` 或 `install_sglang_mcore_npu.sh`。
 - `docker/ascend/` 下的 Dockerfile 只出现在镜像构建工作流的路径规则里。这些工作流没有 `pull_request` 触发，见 5.2 节。
 - 冲突到构建镜像时才暴露的两个例子，日志摘自补充报告 6.5 节的抽样：
-  - SGLang 镜像在 11-23 和 11-28 的构建报 `ERROR: Package 'megatron-core' requires a different Python: 3.11.14 not in '>=3.12'`。运行 [45211980394](https://github.com/verl-project/verl/actions/runs/45211980394)、[46163033885](https://github.com/verl-project/verl/actions/runs/46163033885)。（2026-12-23 补充：这个错误从 09-29 起每天出现，SGLang A3 的定时构建 09-29 至 12-01 共 62 次失败、2 次取消，最后一次成功的镜像是 09-28 的；根因和影响见 4.2 节、4.3 节。）
+  - SGLang 镜像在 11-23 和 11-28 的构建报 `ERROR: Package 'megatron-core' requires a different Python: 3.11.14 not in '>=3.12'`。运行 [45211980394](https://github.com/verl-project/verl/actions/runs/45211980394)、[46163033885](https://github.com/verl-project/verl/actions/runs/46163033885)。（这个错误从 09-29 起每天出现，SGLang A3 的定时构建 09-29 至 12-01 共 62 次失败、2 次取消，最后一次成功的镜像是 09-28 的；根因和影响见 4.2 节、4.3 节。）
   - A5 镜像在 12-20 的构建报 `No matching distribution found for memfabric-hybrid==1.3.2.dev20261216`，出在安装 vLLM-Ascend 自带的 `requirements.txt` 时。运行 [50666930103](https://github.com/verl-project/verl/actions/runs/50666930103)。
 
 ### 3.4 冲突到运行时才发现的例子 [已核实]
 
 [#6820](https://github.com/verl-project/verl/pull/6820) 在 2026-06-25 合入，把 `requirements-npu.txt` 中的 numpy 放宽到 `>=2.0.0`。[#6900](https://github.com/verl-project/verl/pull/6900) 在 6 天后合入，改回 `<2.0.0`。它的 PR 说明写的原因是 “triton-ascend 3.2.1 depends on numpy==1.26.4”。
 
-### 3.5 GPU 侧改动依赖文件时，NPU 侧的反应（2026-12-23 补充）[已核实]
+### 3.5 GPU 侧改动依赖文件时，NPU 侧的反应 [已核实]
 
 GPU 侧的依赖由 `uv.lock` 固定。GPU 测试工作流的 PR 路径过滤包含 `pyproject.toml` 和 `uv.lock`（例如 `e2e_ppo_trainer_megatron_vllm.yml` 中 `pyproject.toml` 出现 2 次、`uv.lock` 出现 4 次），作业用 `uv run --frozen` 安装，所以依赖升级在 PR 中就得到验证。NPU 侧对这类改动没有对应的检查：
 
@@ -175,12 +206,12 @@ GPU 侧的依赖由 `uv.lock` 固定。GPU 测试工作流的 PR 路径过滤包
 | 12-13、12-14 的 nightly | 两个 0.6B 的 SGLang 作业 | 失败，报 `AttributeError: 'DriverConfig' object has no attribute '_active'` | [49144592378](https://github.com/verl-project/verl/actions/runs/49144592378)、[49355893597](https://github.com/verl-project/verl/actions/runs/49355893597) |
 | 12-15 12:34 | #9189 调整 nightly 的测试脚本：关闭融合算子，删除 `enable_dp_attention` 参数，删除按行号修改 SGLang 源码的补丁，并在启动 SGLang 时指定 `device=npu` | 合入 | PR #9189 |
 | 12-15 起 | nightly 的 SGLang 作业 | 通过 | [49610662116](https://github.com/verl-project/verl/actions/runs/49610662116) |
-| 12-07 至 12-20 | SGLang 镜像的每日定时构建 | 除 12-07 和 12-09 由合入触发的两次外全部失败。12-21 合入 #9303 后恢复 | 补充报告 5.2 节 |
+| 12-07 至 12-20 | SGLang 镜像的每日定时构建 | 除 12-07 和 12-09 由合入触发的两次外全部失败。12-21 合入 #9303 后恢复 | 补充报告 6.5 节 |
 
 ### 4.3 从时间线得到的结论
 
 - **GPU 侧一次 PR 就完成了升级。** #9078 的 GPU 测试按新锁文件运行并通过，合入当天 GPU 侧就用上了 SGLang 1.0.0。
-- **更早还有一次镜像停更 60 多天。** 09-29 合入的 #8051 把 SGLang 8.5 Dockerfile 的 Megatron-LM 从 `core_r0.16.0` 换成要求 Python 3.12 的 `core_v0.18.0`，基础镜像还是 Python 3.11.14，SGLang A3 的定时构建从 09-29 到 12-01 全部失败（62 次失败、2 次取消）。同期的 vLLM A3 镜像用 CANN 9.1.0 的 Python 3.12 基础镜像，构建正常。CI 标签停在 09-28 的旧镜像（只有 legacy mbridge）上，nightly 用新代码跑旧镜像，从 10-09 起报缺少 `megatron.bridge`，直到 12-07 标签切换到 CANN 9.1.0 镜像。
+- **更早还有一次镜像停更 60 多天。** 09-29 合入的 #8051 让 SGLang A3 的定时构建从 09-29 到 12-01 全部失败（62 次失败、2 次取消），CI 标签停在 09-28 的旧镜像上，nightly 从 10-09 起报缺少 `megatron.bridge`，直到 12-07 标签切换到 CANN 9.1.0 镜像。根因和时间线见 4.2 节。
 - **NPU 侧分了三步，跨了 8 天。** 12-07 代码开始要求 1.0.0，12-09 镜像才有 1.0.0，12-13 和 12-15 代码与测试脚本才适配新镜像。每一步之间，nightly 的 SGLang 作业都是失败的。
 - **#9078 的 NPU 检查测不到这次升级。** 作业在旧镜像上运行新代码，只能报出导入错误，不能验证 SGLang 1.0.0 在 NPU 上是否可用。
 - **镜像换到 1.0.0 之后，nightly 仍然失败了 6 个晚上。** nightly 与 PR 检查使用同一个镜像标签，12-09 晚的作业日志里包列表显示 sglang 1.0.0。失败的原因是代码和测试脚本没有适配新镜像，共三个，见 4.4 节。
@@ -242,7 +273,7 @@ PR 检查和覆盖率采集使用同样的两个镜像标签。全部 Ascend 工
 - **更新链路有一部分不在仓库里。** 构建是否成功可以在仓库的运行记录里看到，CI 是否用上了新镜像只能从作业日志里推断。
 - **发布标签写错会让更新停住。** 11-30 到 12-07，新的 SGLang 镜像被发布到另一个标签，CI 使用的标签没有得到新镜像， nightly 的 SGLang 作业一直运行在旧镜像上。
 - **每日构建经常失败。** 近一个月 SGLang 镜像的 30 次构建中成功 7 次。Dockerfile 的修改合入后，要靠合入触发的构建才能及时发布，见 4.2 节 12-09 的记录。
-- **构建连续失败会让 CI 长时间停在旧镜像上。** 09-29 至 12-01 SGLang A3 的定时构建 62 次失败、2 次取消、0 次成功，标签停在 09-28 的旧镜像（只有 legacy mbridge）；nightly 从 10-09 到 12-06 报缺少 `megatron.bridge`，见 4.2 节。
+- **构建连续失败会让 CI 长时间停在旧镜像上。** 09-29 至 12-01 SGLang A3 的定时构建 62 次失败、2 次取消、0 次成功，是这种情况的实例，见 4.2 节。
 - **同一个工作流里的多个作业可以写同一个标签。** 到 12-21 为止，`docker-build-ascend-sglang-a3.yml` 同时包含 CANN 8.5 和 CANN 9.1.0 两组作业。#8937 和 #9262 分别把它们改为带版本号的标签和删除。
 
 ## 6. 未能核实的事项
