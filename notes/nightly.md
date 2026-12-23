@@ -1,0 +1,263 @@
+# verl 定时（nightly）流水线：GPU 与昇腾 NPU 对比
+
+> 更正（2026-12-23）：`e2e_ppo_trainer.yml` 自 #6568（2026-06-03）起只有一个 pre-commit 检查作业，不是端到端测试。因此本文件中“11 个 CUDA e2e”应为 10 个：合计 1,376 次运行，成功 1,042 次，失败 124 次，取消 203 次，成功率 76%，不含取消为 89%。
+
+调研日期：2026-12-22。对象：上游 `verl-project/verl` 主分支（本地克隆 `repos/verl-upstream`，HEAD 45a81b6e）和配套仓库 `verl-project/verl-ascend-recipe`。运行历史窗口：2026-11-07 至 2026-12-22（数据采集于 2026-12-22 约 15:00–16:00 UTC，当天部分运行尚未结束）。
+
+标注约定：**[已核实]** 表示有文件行号或 API 数据直接支持；**[推断]** 表示由数据关联得出、未逐一验证因果；**[未能核实]** 表示本次没有查清。
+
+## 1. 结论摘要
+
+1. **GPU 侧没有任何定时触发的工作流，历史上也从未有过。** main 分支 62 个工作流文件中有 16 个带 `schedule`，全部是 NPU（12 个）、TPU（1 个）或与硬件无关的仓库维护任务（3 个）。GPU 的端到端测试靠 PR 触发和合入 main 后的 push 触发。[已核实]
+2. **NPU 主 nightly 长期处于失败状态。** `nightly_ascend.yml` 45 天共 135 次定时运行，成功 26 次（19%）。其中 17 点时段 45 次运行零成功；12 月 1 日至 14 日连续 14 天三个时段全部失败。[已核实]
+3. **失败的主要位置是基线检查步骤，而不是训练本身。** 抽样 63 次运行（12-01 至 12-21）共 246 次 job 执行，96 次失败中有 60 次停在“基线检查”步骤，36 次停在训练步骤。[已核实]
+4. **多机 nightly 从未成功过。** 被替换前的 `nightly_ascend_multinode.yml` 37 次运行 0 成功，接替它的 `nightly_ascend_glm52_top16_experts_multinode.yml` 8 次运行 0 成功；抽查其中 7 次失败，全部停在基线检查步骤。[已核实]
+5. **NPU 有 GPU 没有的量化回归门禁和多机测试。** NPU nightly 用 `check_npu.py` 对吞吐、单步耗时、内存和两个精度指标设阈值，并覆盖 30B-A3B MoE 和 2 节点、4 节点多机任务；GPU 的 e2e 在 main 分支上没有任何指标断言，通过标准是进程正常退出，且全部是单机 8 卡。[已核实]
+6. **NPU 的 CI 计算全部跑在 A3 上。** main 分支所有工作流中没有任何 A2 或 A5 的硬件 runner 标签，而 A2、A5 的镜像每天都在构建。[已核实]
+
+## 2. 定时触发的工作流清单 [已核实]
+
+数据来源：对 `.github/workflows/` 全部 62 个文件解析 `on:` 块（脚本 `scripts/nightly/scan_workflows.py`）。
+
+| 类别 | 工作流 | cron（UTC） | 运行环境 | 说明 |
+|---|---|---|---|---|
+| NPU 训练 | `nightly_ascend.yml` | 每天 17:00、18:00、19:00 | 华为自托管 A3，16 卡或 8 卡 | 12 个启用 job，另 2 个被注释停用 |
+| NPU 多机 | `nightly_ascend_glm52_top16_experts_multinode.yml` | 每天 17:00 | A3 提交节点，2 个 16 卡工作节点 | GLM5.2 Top16-experts，Megatron |
+| NPU 多机 | `nightly_kimi_k3_multinode.yml` | 每天 18:00 | A3 提交节点，4 个 16 卡工作节点 | Kimi-K3 100B，FSDPTurbo；cron 于 2026-12-22 加入 |
+| NPU 覆盖率 | `coverage-collection-npu.yml` | 每天 15:00 | 调用 14 个 Ascend 可复用工作流 | 每日跑一遍 Ascend 的 PR 负载并收集覆盖率 |
+| NPU 冒烟 | `torchaudio_ascend.yml` | 每天 23:00 | Ascend 镜像 | 检查最新 A3 镜像内的 torchaudio；cron 于 2026-12-22 加入 |
+| NPU 镜像 | `docker-build-ascend-a2.yml`、`docker-build-ascend-sglang-a2.yml` | 每天 16:00 | GitHub 托管机（只构建，不测试） | |
+| NPU 镜像 | `docker-build-ascend-a3.yml`、`a5.yml` | 每天 19:00 | 同上 | |
+| NPU 镜像 | `docker-build-ascend-sglang-a3.yml`、`a5.yml` | 每天 16:00 | 同上 | |
+| NPU 文档 | `schedule_doc_translate_ascend.yaml` | 每周日 00:00 | LLM 接口 | 把 `docs/ascend_tutorial/zh` 自动翻译成英文 |
+| TPU | `nightly_tpu.yml` | 每天 09:00 | GKE 上的 Cloud TPU v6e | cron 于 2026-12-21 加入 |
+| 仓库通用 | `pre-commit.yml`、`scorecard.yml` | 每周 | GitHub 托管机 | |
+| 仓库通用 | `precommit-autofix.yml` | 每小时 | GitHub 托管机 | |
+| GPU | 无 | | | |
+
+补充事实：
+
+- main 分支的提交历史里，文件名含 nightly 的工作流只出现过 5 个，全部是 Ascend 或 TPU 的；对 5 个 GPU 主力工作流做 `git log -S"schedule:"` 没有任何记录。[已核实]
+- `nightly_ascend.yml` 按时段拆分 job：17 点跑 PPO Qwen3-8B（FSDP + vLLM）、GRPO Qwen3-VL-8B（FSDP2 + vLLM）、GRPO Qwen3-30B-A3B（Megatron + SGLang）；18 点跑 GSPO Qwen3-30B-A3B（Megatron + vLLM）、GRPO Qwen3.5-2B（FSDP2 + vLLM）和 4 个快速上手冒烟任务；19 点跑 GRPO Qwen3.5-2B（FSDPTurbo）、GRPO Qwen3-30B-A3B（VeOmni）、GSPO Qwen3-8B（FSDP2 + vLLM）。依据：`nightly_ascend.yml:53`、`:105`、`:231`、`:286`、`:338`、`:386`、`:436`、`:484`、`:526`、`:574`、`:616`、`:670` 的 `if` 条件。[已核实]
+- 被注释停用的两个 job 是 DAPO Moonlight-16B（Megatron + vLLM）和 GRPO Qwen3.5-35B（Megatron + vLLM），前者注释写明“因性能指标不稳定暂时停用”（`nightly_ascend.yml:173-174`）。[已核实]
+
+## 3. 两侧触发方式的结构性差异 [已核实]
+
+| 项目 | GPU | 昇腾 NPU |
+|---|---|---|
+| e2e 的触发方式 | PR 触发，加上合入 `main`、`v0.*` 后的 push 触发（按路径过滤）。例：`e2e_ppo_trainer_megatron_vllm.yml:39-58` | 14 个 `*_ascend.yml` 通过 `workflow_call` 被调用，由 `precision-test-npu.yml`（PR 触发）和 `coverage-collection-npu.yml`（每日定时）调用；`nightly_ascend.yml` 独立定时运行 |
+| 定时运行 | 无 | 每日 4 次（15:00 覆盖率收集，17:00、18:00、19:00 nightly），另有 2 个多机任务 |
+| 合入后是否立即验证 | 是，每次相关合入都会触发（45 天内每个 e2e 工作流 106 至 217 次 push 运行） | e2e 可复用工作流没有 push 触发，合入后最长要等到次日的定时运行 |
+| Runner | 火山引擎弹性机，单机 8 张 L20（`e2e_ppo_trainer_megatron_vllm.yml:122`） | 华为自托管 A3，标签均为 `linux-aarch64-a3-*`（`nightly_ascend.yml:54`、`:106`、`:232` 等） |
+| 环境安装方式 | `uv run --frozen`，依赖由 `uv.lock` 锁定（`.github/workflows/README.md:75`） | 使用镜像自带的 Python 和 pip；上游说明 Ascend 工作流设置 `VERL_USE_UV=0` 回退（`.github/workflows/README.md:130-132`） |
+| 镜像 | `verl:uv.cu130.dev5`（`e2e_ppo_trainer_megatron_vllm.yml:100`） | `swr.cn-southwest-2.myhuaweicloud.com/.../verl:latest-vllm-a3-ubuntu` 等浮动标签（`nightly_ascend.yml:57`、`:290`） |
+| job 超时 | 35 至 60 分钟 | 180 分钟（`nightly_ascend.yml:55`）；多机 300 分钟（`nightly_ascend_glm52_top16_experts_multinode.yml:37`）和 360 分钟（`nightly_kimi_k3_multinode.yml:37`） |
+| 并发控制 | 同一工作流同一分支一组，main 上不取消进行中的运行（`e2e_ppo_trainer_megatron_vllm.yml:91-93`） | `nightly_ascend.yml` 和 `nightly_kimi_k3_multinode.yml` 没有并发配置；GLM5.2 多机为 `queue: max`（`:18-20`）；覆盖率收集为 `cancel-in-progress: false` |
+| `continue-on-error` | 抽查的 5 个 GPU e2e 工作流中为 0 处 | `nightly_ascend.yml` 和两个多机工作流中为 0 处 |
+| 失败通知 | 抽查的 5 个 GPU e2e 工作流中没有 | `nightly_ascend.yml` 和两个多机工作流中没有 |
+| 日志归档 | 抽查的 5 个 GPU e2e 工作流中没有上传 artifact | 同左；TPU nightly 会上传日志（`nightly_tpu.yml:108-115`） |
+| 硬件代际 | 不适用 | 只有 A3；A2、A5 只构建镜像，没有硬件测试 |
+
+## 4. 三个 NPU nightly 与 GPU 定时任务的逐项对比
+
+GPU 没有定时任务，下表用 GPU 合入 main 后的 e2e 运行作参照，两者触发条件不同，不能直接当成同类比较。
+
+| 项目 | `nightly_ascend.yml` | GLM5.2 多机 | Kimi-K3 多机 | GPU 合入后 e2e |
+|---|---|---|---|---|
+| 模型与规模 | Qwen3-8B、Qwen3-VL-8B、Qwen3-30B-A3B、Qwen3.5-2B、Qwen3-0.6B | GLM5.2 Top16-experts | Kimi-K3-expert16-top8-100B | Qwen3 系列、Qwen3-30B-A3B、Qwen3.5 VLM、DeepSeek 小模型 |
+| 算法 | PPO、GRPO、GSPO | GRPO | GRPO | PPO、GRPO 等 |
+| 训练后端 | FSDP、FSDP2、Megatron、VeOmni、FSDPTurbo | Megatron | FSDPTurbo | FSDP、FSDP2、Megatron、VeOmni、TorchTitan |
+| 推理引擎 | vLLM、SGLang | 未在本次核实 | vLLM（vllm-ascend，带补丁） | vLLM、SGLang、TensorRT-LLM（已停用） |
+| 节点与卡数 | 单机 16 卡或 8 卡 | 2 个工作节点，每个 16 卡（`:29`） | 4 个工作节点，共 64 卡（`:25-27`） | 单机 8 卡，无多机任务 |
+| 训练步数 | 快速上手任务为 1 步（`:480`、`:522`、`:570`、`:612`），其余取脚本默认值 | PR 上 1 步，定时 10 步（`:93`） | 未在本次核实 | 各脚本自定 |
+| 特有能力 | 基线门禁（5 个 job） | 基线门禁，仅在定时运行时执行（`:106-112`） | 使用配套仓库的补丁，并记录补丁哈希（`:72-79`） | LoRA、FP8 rollout、检查点合并等测试 |
+| 定时运行次数（45 天） | 135 | 8（2026-12-14 起） | 0（cron 于 2026-12-22 加入） | 不适用 |
+
+## 5. 回归判定机制
+
+| 项目 | GPU | 昇腾 NPU | TPU |
+|---|---|---|---|
+| 通过标准 | 进程退出码为 0 | 7 个 job 仅看退出码；5 个 job 加 1 个多机任务另做基线检查 | 精度阈值 |
+| 指标断言 | main 分支上没有。`tests/special_e2e/check_results.py` 存在，但全仓库没有调用它的地方；e2e 脚本和工作流里也没有奖励或性能断言 | `check_npu.py` 检查 5 项 | GSM8K 验证准确率不低于 0.45（`tests/special_tpu/verify_tpu_e2e_log.py:261`） |
+| 阈值 | 不适用 | 内存超出基线 1 GB 以上失败（`baseline/check_npu.py:123`）；吞吐下降超过 5% 失败（`:132`）；单步耗时上升超过 5% 失败（`:141`）；`critic/rewards/mean` 与基线相差超过 0.05 失败（`:150`）；`training/rollout_probs_diff_mean` 变化超过 5% 失败（`:159`）；指标取第 5 至 14 步的平均值（`:54`） | |
+| 基线来源 | 不适用 | 配套仓库 `verl-ascend-recipe` 的 `baseline/a3/nightly_log/` 下的文本文件，运行时从 `main` 分支 HEAD 下载（`nightly_ascend.yml:48`、`:99-100`） | 脚本内固定值 |
+| 基线是否锁定版本 | 不适用 | 否，取的是 `main` 分支最新内容 | 不适用 |
+
+## 6. 运行历史与稳定性
+
+### 6.1 定时运行（2026-11-07 至 2026-12-22）[已核实]
+
+数据来源：GitHub Actions API，按工作流逐个拉取完整列表（仓库级列表接口最多只返回最近 1000 条，不够用）。
+
+| 工作流 | 运行次数 | 成功 | 失败 | 取消 | 成功率 | 成功运行耗时中位数 | 首次至末次运行 |
+|---|---|---|---|---|---|---|---|
+| `nightly_ascend.yml` | 135 | 26 | 106 | 3 | 19% | 41 分钟 | 11-07 至 12-21 |
+| `nightly_ascend_glm52_top16_experts_multinode.yml` | 8 | 0 | 8 | 0 | 0% | 不适用 | 12-14 至 12-21 |
+| `nightly_ascend_multinode.yml`（已于 12-13 后被替换） | 37 | 0 | 32 | 5 | 0% | 不适用 | 11-07 至 12-13 |
+| `nightly_kimi_k3_multinode.yml` | 0 | 0 | 0 | 0 | 不适用 | 不适用 | 尚无定时运行 |
+| `coverage-collection-npu.yml` | 18 | 11 | 7 | 0 | 61% | 43 分钟 | 12-04 至 12-21 |
+| `docker-build-ascend-a2.yml` | 45 | 37 | 8 | 0 | 82% | 131 分钟 | 11-07 至 12-21 |
+| `docker-build-ascend-a3.yml` | 45 | 34 | 11 | 0 | 76% | 153 分钟 | 11-07 至 12-21 |
+| `docker-build-ascend-a5.yml` | 45 | 37 | 8 | 0 | 82% | 117 分钟 | 11-07 至 12-21 |
+| `docker-build-ascend-sglang-a2.yml` | 45 | 6 | 39 | 0 | 13% | 117 分钟 | 11-07 至 12-21 |
+| `docker-build-ascend-sglang-a3.yml` | 45 | 6 | 39 | 0 | 13% | 135 分钟 | 11-07 至 12-21 |
+| `docker-build-ascend-sglang-a5.yml` | 9 | 9 | 0 | 0 | 100% | 39 分钟 | 12-13 至 12-21 |
+| `schedule_doc_translate_ascend.yaml` | 7 | 2 | 5 | 0 | 29% | 不足 1 分钟 | 11-08 至 12-20 |
+| `nightly_tpu.yml` | 1 | 1 | 0 | 0 | 100% | 18 分钟 | 12-22 |
+| `torchaudio_ascend.yml` | 0 | 0 | 0 | 0 | 不适用 | 不适用 | 尚无定时运行 |
+| `scorecard.yml`（与硬件无关） | 7 | 0 | 7 | 0 | 0% | 不适用 | 11-09 至 12-21 |
+
+`nightly_ascend.yml` 按时段拆分：
+
+| 时段（UTC） | 运行次数 | 成功 | 失败 | 取消 |
+|---|---|---|---|---|
+| 17 点 | 45 | 0 | 44 | 1 |
+| 18 点 | 45 | 5 | 39 | 1 |
+| 19 点 | 45 | 21 | 23 | 1 |
+
+2026-12-01 至 12-14 连续 14 天三个时段全部失败；11-23 三次运行均被取消，原因未查。[已核实]
+
+### 6.2 GPU 合入 main 后的 e2e 运行（同一窗口，作参照）[已核实]
+
+| 工作流 | 运行次数 | 成功 | 失败 | 取消 | 成功率（全部） | 成功率（不含取消） |
+|---|---|---|---|---|---|---|
+| `e2e_ppo_trainer.yml` | 140 | 133 | 7 | 0 | 95% | 95% |
+| `e2e_ppo_trainer_megatron_sglang.yml` | 139 | 87 | 28 | 23 | 63% | 76% |
+| `e2e_ppo_trainer_megatron_sglang_2.yml` | 139 | 98 | 21 | 20 | 70% | 82% |
+| `e2e_ppo_trainer_megatron_vllm.yml` | 139 | 89 | 28 | 21 | 64% | 76% |
+| `e2e_ppo_trainer_megatron_vllm_2.yml` | 139 | 106 | 9 | 23 | 76% | 92% |
+| `e2e_ppo_trainer_torchtitan_vllm.yml` | 13 | 13 | 0 | 0 | 100% | 100% |
+| `e2e_ppo_trainer_veomni_vllm.yml` | 140 | 118 | 7 | 15 | 84% | 94% |
+| `e2e_sft_llm.yml` | 217 | 168 | 14 | 33 | 77% | 92% |
+| `e2e_sft_vlm.yml` | 217 | 169 | 11 | 35 | 78% | 94% |
+| `e2e_v1_separate_async.yml` | 127 | 103 | 3 | 21 | 81% | 97% |
+| `e2e_v1_separate_async_opd.yml` | 106 | 91 | 3 | 12 | 86% | 97% |
+| 以上 11 个 CUDA e2e 合计 | 1516 | 1175 | 131 | 203 | 78% | 90% |
+| `e2e_ppo_trainer_megatron_vllm_rocm.yml` | 139 | 87 | 9 | 41 | 63% | 91% |
+| GPU 单元、模型、rollout 测试 6 个工作流合计 | 1148 | 795 | 133 | 211 | 69% | 86% |
+
+GPU 侧的取消运行值得单独说明：抽查 12 个被取消的运行，job 列表都是空的，说明它们在任何 job 开始之前就被取消，原因从 API 数据看不出来。取消集中在 2026-12-14，当天每个工作流有 8 至 11 个运行被取消。[已核实] [原因未能核实]
+
+## 7. 失败原因（job 级与日志级）
+
+### 7.1 `nightly_ascend.yml` 的 job 级结果 [已核实]
+
+抽样最近 21 天（12-01 至 12-21）的全部 63 次运行，每个 job 应执行 21 次。
+
+| job | 成功 | 失败 | 失败停在基线检查 | 失败停在训练 |
+|---|---|---|---|---|
+| PPO Qwen3-8B，FSDP + vLLM | 1 | 20 | 20 | 0 |
+| GRPO Qwen3-VL-8B，FSDP2 + vLLM | 8 | 13 | 12 | 1 |
+| GRPO Qwen3-30B-A3B，Megatron + SGLang | 6 | 15 | 14 | 1 |
+| GSPO Qwen3-30B-A3B，Megatron + vLLM | 18 | 2 | 2 | 0 |
+| GSPO Qwen3-8B，FSDP2 + vLLM | 8 | 13 | 12 | 1 |
+| GRPO Qwen3.5-2B，FSDP2 + vLLM | 19 | 1 | 0 | 1 |
+| GRPO Qwen3.5-2B，FSDPTurbo + vLLM | 20 | 1 | 0 | 1 |
+| GRPO Qwen3-30B-A3B，VeOmni | 21 | 0 | 0 | 0 |
+| 快速上手 FSDP2 + vLLM | 19 | 1 | 0 | 1 |
+| 快速上手 Megatron + vLLM | 19 | 1 | 0 | 1 |
+| 快速上手 FSDP2 + SGLang | 6 | 14 | 0 | 14 |
+| 快速上手 Megatron + SGLang | 5 | 15 | 0 | 15 |
+| 合计（246 次） | 150 | 96 | 60 | 36 |
+
+时间分布：
+
+- 两个 SGLang 快速上手任务在 12-01 至 12-14 每天失败，12-15 起转为成功（12-18 有一次失败）。
+- Qwen3-VL-8B 和 GSPO Qwen3-8B 的基线检查在 12-01 至 12-13 每天失败，12-14 起转为成功。
+- PPO Qwen3-8B 的基线检查截至 12-21 仍然几乎每天失败，21 次里只成功 1 次。
+
+与之对应的三次改动：
+
+- 2026-12-13，配套仓库提交 #219：“publish A3 nightly baselines and recalibrate rollout probability differences”。
+- 2026-12-14，上游提交 #9187：“fix: read A3 baselines for Ascend nightly jobs”。也就是说在此之前，A3 上的 nightly 读取的是 A2 的基线。
+- 2026-12-15，上游提交 #9189：“add Qwen3.5-2B and restore Ascend SGLang nightly tests”。
+
+时间上的吻合说明 12 月中旬的转绿与这三处修正有关。**[推断]** 12-01 至 12-14 的连续失败主要来自基线不匹配和 SGLang 相关的不兼容，而不是训练功能在这两周里一直坏着。
+
+### 7.2 日志证据（共取 8 份失败 job 的日志）[已核实]
+
+基线检查失败的 5 份，训练都已跑完：
+
+| job 与日期 | 未达标项 | 性能指标实际情况 |
+|---|---|---|
+| PPO Qwen3-8B，12-21 | `critic/rewards/mean` 与基线相差 0.069（阈值 0.05） | 吞吐比基线高 7.8%，单步耗时低 9.8% |
+| PPO Qwen3-8B，12-01 | 吞吐下降 18.8%、单步耗时上升 16.1%、奖励均值相差 0.088、概率差变化 7.0%，共 4 项 | 性能确实低于基线 |
+| GSPO Qwen3-8B，12-13 | `training/rollout_probs_diff_mean` 变化 9.4% | 吞吐比基线高 26.7% |
+| GRPO Qwen3-VL-8B，12-13 | `training/rollout_probs_diff_mean` 变化 13.3% | 吞吐比基线高 24.4% |
+| GLM5.2 多机，12-21 | 奖励均值相差 0.072；概率差变化 10327.6%（实测 0.543，基线 0.0052） | 吞吐比基线高 42.6% |
+
+对应链接：
+
+- https://github.com/verl-project/verl/actions/runs/50853893211/job/156957710801
+- https://github.com/verl-project/verl/actions/runs/46700184873/job/142831213733
+- https://github.com/verl-project/verl/actions/runs/49151327092/job/151198654823
+- https://github.com/verl-project/verl/actions/runs/49138466646/job/151157612177
+- https://github.com/verl-project/verl/actions/runs/50852970071/job/156954559917
+
+训练步骤失败的 3 份：
+
+| job 与日期 | 报错 | 链接 |
+|---|---|---|
+| GRPO Qwen3-30B-A3B，Megatron + SGLang，12-20 | `torch.distributed.DistStoreError: wait timeout after 1800000ms`，发生在 torch_npu 创建进程组时 | https://github.com/verl-project/verl/actions/runs/50654839372/job/156304309145 |
+| 快速上手 FSDP2 + SGLang，12-14 | `AttributeError: 'DriverConfig' object has no attribute '_active'`，位于 `verl/workers/kernel/linear_cross_entropy/triton/lce_asc.py:115` | https://github.com/verl-project/verl/actions/runs/49355893597/job/151889478752 |
+| 快速上手 Megatron + SGLang，12-18 | `torch.OutOfMemoryError`，`aclrtMallocHostWithCfg` 返回错误码 207001 | https://github.com/verl-project/verl/actions/runs/50356443477/job/155346933269 |
+
+第二份说明 verl 代码访问的 Triton 驱动属性在 SGLang 镜像里不存在，属于代码与镜像内依赖版本不匹配。**[推断]**
+
+### 7.3 其他 NPU 定时任务的失败位置 [已核实]
+
+- `coverage-collection-npu.yml`：抽查 6 次运行（4 次失败、2 次成功），失败分散在 6 个不同 job，各 1 次：MindSpeed 端到端测试、双卡单元测试、SGLang 奖励模型、vLLM 奖励模型、VLM 端到端任务的容器初始化步骤。其余 job 在抽查中全部成功。
+- 两个多机工作流：抽查 GLM5.2 的 4 次失败和被替换前的多机工作流的 3 次失败，全部停在“基线检查”步骤，训练步骤都已完成。
+- `docker-build-ascend-sglang-a2.yml`、`a3.yml`：抽查各 2 次失败，CANN 基础镜像的构建和合并 job 都成功，失败的是最终的“Build and push images Quay”步骤。具体报错未查。
+
+### 7.4 GPU 合入后运行的失败位置（抽查 70 次运行）[已核实]
+
+- 测试步骤本身失败：`megatron-deepseek` job 6 次，其中 5 次停在 profiling 或 Megatron-Bridge 预加载步骤；“latest vLLM Rollout async with agent loop” 3 次；SGLang 的 agent loop 2 次；GEO3K VLM、VeOmni、ROCm MoE、`model_engine` 等各 1 至 2 次。
+- 基础设施失败：`volcengine/vemlp-github-runner@v1` 在 setup 或 cleanup 阶段失败 10 次，涉及 7 个工作流。
+
+## 8. 差距清单（按影响程度排序）
+
+| 编号 | 影响程度 | 差距 | 证据 | 标注 |
+|---|---|---|---|---|
+| G1 | 高 | NPU 主 nightly 长期失败，回归信号失效：45 天成功率 19%，17 点时段零成功，12-01 至 12-14 连续 14 天全失败 | 第 6.1 节 | 已核实 |
+| G2 | 高 | 回归门禁依赖手工维护且未锁定版本的基线。基线取自配套仓库 `main` 分支最新内容，一旦过期，性能正常的运行也会被判失败。PPO Qwen3-8B 在性能优于基线的情况下仍持续失败 | `nightly_ascend.yml:48`、`:99-100`；第 7.2 节 | 已核实 |
+| G3 | 高 | 多机 nightly 从未成功。两个多机任务共 45 次运行全部失败，抽查的 7 次失败都停在基线检查步骤；Kimi-K3 的定时任务还没有运行记录 | 第 6.1 节、第 7.3 节 | 已核实 |
+| G4 | 中 | nightly 只覆盖 A3。A2 和 A5 的镜像每天构建，但 main 分支上没有任何在这两代硬件上执行的 CI 任务 | 对全部工作流检索 runner 标签的结果 | 已核实 |
+| G5 | 中 | NPU 的 e2e 没有“合入即验证”。GPU 每次相关合入都会触发 e2e；NPU 的 e2e 只在 PR 和每日定时中运行，合入后到被发现问题的间隔最长接近一天 | 第 3 节 | 已核实 |
+| G6 | 中 | SGLang 镜像每日构建的成功率只有 13%（A2、A3 各 39 次失败） | 第 6.1 节、第 7.3 节 | 已核实 |
+| G7 | 中 | nightly 的运行环境没有完全锁定：镜像使用 `latest-*` 浮动标签，FSDPTurbo 和基线文件在运行时从远端分支的最新提交获取 | `nightly_ascend.yml:57`、`:416`；`nightly_kimi_k3_multinode.yml:72-79` | 已核实 |
+| G8 | 低 | nightly 失败没有通知，也不归档日志 | 第 3 节 | 已核实 |
+| G9 | 低 | `nightly_ascend.yml` 全文没有 `concurrency` 配置，17 点和 18 点时段的任务最长各跑 180 分钟，在时间上会重叠 | `nightly_ascend.yml` 全文 | 已核实；抽样中排队时间中位数为 0 分钟，未见实际排队 |
+| G10 | 低 | 文档自动翻译的定时任务成功率 29% | 第 6.1 节 | 已核实 |
+| G11 | 低 | nightly 中有 2 个 job 被注释停用，其中一个注明是因性能指标不稳定 | `nightly_ascend.yml:173-174`、`:719-763` | 已核实 |
+
+### NPU 领先或两侧对等的项
+
+- **量化回归门禁**：NPU nightly 对吞吐、单步耗时、内存和精度指标设了阈值；GPU 的 e2e 在 main 分支上没有任何指标断言。这是 NPU 独有的能力，只是当前可靠性不佳（见 G1、G2）。
+- **更大规模和更多形态的覆盖**：NPU nightly 覆盖 30B-A3B MoE 模型、VeOmni 和 FSDPTurbo 两个后端，以及 2 节点和 4 节点的多机任务（4 节点任务尚无定时运行记录）；GPU 的 CI 全部是单机 8 卡。
+- **每日完整回归**：NPU 每天固定跑一轮完整的 PR 负载（覆盖率收集），与当天是否有代码变更无关；GPU 只在有相关合入时才运行。
+- **每日镜像构建**：A2、A3、A5 三代硬件的 vLLM 和 SGLang 镜像每天都重新构建。
+- **Runner 可用性**：自托管 A3 runner 上抽样运行的排队时间中位数为 0 分钟，与 GPU 弹性机相同。
+
+## 9. 未能核实的事项
+
+- GPU 被取消的 203 次 e2e 运行的原因，包括 2026-12-14 的集中取消。
+- `nightly_ascend.yml` 在 2026-11-23 三次运行被取消的原因。
+- 基线检查失败中，“真实性能或精度回归”与“基线本身过期”各占多少。本次只看了 5 份日志，其中 3 份性能优于基线但精度指标超限。
+- 其余 59 个失败 job 没有逐一取日志，训练步骤失败的三种原因在各占多少比例不清楚。
+- SGLang 镜像构建失败的具体报错。
+- Kimi-K3 多机 nightly 的实际运行情况，因为它的定时触发是 2026-12-22 才加入的。
+- `scorecard.yml` 在 push 和定时运行中全部失败的原因。它与 NPU 无关，没有深究。
+
+## 10. 方法说明
+
+- 工作流配置：用 PyYAML 解析 62 个工作流文件，只读取文本，不执行仓库内的任何脚本。
+- 运行历史：仓库级的运行列表接口最多返回 1000 条，因此改为按工作流逐个拉取。各工作流按触发方式的运行总数来自每个工作流、每种触发方式各一次查询。
+- job 级结论：按分层抽样共查询 150 次（NPU 80 次，GPU 70 次）。
+- 日志：在 150 次之外另外下载了 8 份失败 job 的日志，只用于确认失败原因。
+- 其余 REST 调用约 560 次（运行列表、运行总数、工作流清单），没有使用 GraphQL。
+
+数据与脚本位置：
+
+- 数据：`data/nightly/`，其中 `per/` 是各工作流的完整运行列表，`per_summary.json` 是汇总，`jobs/` 是 job 级结果，`logs/` 是 8 份日志。
+- 脚本：`scripts/nightly/`。
