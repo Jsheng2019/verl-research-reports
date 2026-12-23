@@ -164,7 +164,7 @@ ValueError: The total number of <|image_pad|> tokens in the prompts should be th
 - **NPU 侧分了三步，跨了 8 天。** 12-07 代码开始要求 1.0.0，12-09 镜像才有 1.0.0，12-13 和 12-15 代码与测试脚本才适配新镜像。每一步之间，nightly 的 SGLang 作业都是失败的。
 - **#9078 的 NPU 检查测不到这次升级。** 作业在旧镜像上运行新代码，只能报出导入错误，不能验证 SGLang 1.0.0 在 NPU 上是否可用。
 - **镜像换到 1.0.0 之后，nightly 仍然失败了 6 个晚上。** nightly 与 PR 检查使用同一个镜像标签，12-09 晚的作业日志里包列表显示 sglang 1.0.0。失败的原因是代码和测试脚本没有适配新镜像，共三个，见 4.4 节。
-- **测试脚本与镜像内容耦合。** #9189 之前，`tests/special_npu/nightly_ci_ascend/run_grpo_qwen3_30b_megatron_sglang_npu.sh` 用 `sed -i '314,318s/^/        # /'` 按行号修改镜像里 SGLang 的源码，作为对 SGLang 问题 26032 的临时修复。12-07 和 12-08 的日志显示，这条命令执行之后，同一个文件在第 320 行报 `SyntaxError`。
+- **测试脚本与镜像内容耦合。** #9189 之前，`tests/special_npu/nightly_ci_ascend/run_grpo_qwen3_30b_megatron_sglang_npu.sh` 用 `sed -i '314,318s/^/        # /'` 按行号修改镜像里 SGLang 的源码，作为对 SGLang 问题 26032 的临时修复。12-07 和 12-08 的日志显示，这条命令执行之后，同一个文件在第 320 行报 `SyntaxError`。补丁的来由见 4.5 节。
 
 ### 4.4 镜像里是 SGLang 1.0.0 之后 nightly 仍然失败的原因 [已核实]
 
@@ -175,6 +175,14 @@ ValueError: The total number of <|image_pad|> tokens in the prompts should be th
 | 0.6B 的两个 SGLang 作业 | 12-13、12-14 | `AttributeError: 'DriverConfig' object has no attribute '_active'`，出在 `verl/workers/kernel/linear_cross_entropy/triton/lce_asc.py:115` | verl 的融合交叉熵算子访问 Triton 驱动对象的 `_active` 属性，镜像里的 Triton 版本没有这个属性。这个问题在 12-12 之前被第一行的报错掩盖 | #9189 在 nightly 测试里设置 `use_fused_kernels=False`，12-15 合入 |
 
 三个原因都出在代码和测试脚本一侧，镜像本身已经完成了升级。第一个原因需要修改 verl 的代码，后两个只需要修改测试脚本。
+
+### 4.5 测试脚本为什么用 `sed` 修改 SGLang 的源码 [已核实]
+
+- **目的**：绕过 SGLang 在 NPU 上的一个缺陷，即 MoE 模型在 RL 训练中在线更新权重失败，对应 SGLang 的 issue 26032。脚本里的注释写的是 “This is a temporary fix for https://github.com/sgl-project/sglang/issues/26032”。
+- **缺陷的原因**，摘自该 issue：SGLang 加载 MoE 模型后，在 NPU 上把专家权重 `w13_weight` 和 `w2_weight` 就地转置，权重的形状随之改变。单纯推理时，这个处理只在加载时做一次，没有问题。RL 训练每一步都要用训练端的权重更新 SGLang，训练端给出的权重是原始形状，与已经转置的参数对不上，SGLang 报 “start out of range”。
+- **补丁的内容**：该 issue 给出了一个改法，去掉加载时的转置，改为在计算时转置。测试脚本的三条 `sed` 命令照搬了这个改法。补丁加入时，CI 镜像对应的 Dockerfile 使用 SGLang v0.5.10。在这个版本的 `python/sglang/srt/layers/quantization/unquant.py` 中，第 314 至 318 行正是加载时转置的那段代码，第 632 行和第 656 行是使用专家权重的两处。
+- **为什么写在测试脚本里**：缺陷在 SGLang 中，不在 verl 中。该 issue 在 2026-05-22 提出，没有看到对应的修复 PR，7 月 22 日因长期无活动被自动关闭。SGLang 安装在预构建的 CI 镜像里，测试脚本无法修改镜像，只能在作业启动后修改镜像里的源码。这段补丁随 #6521 在 2026-05-29 加入，该 PR 的说明没有提到它。
+- **补丁删除后的情况**：#9189 在 2026-12-15 删除了补丁，之后 nightly 通过。SGLang 1.0.0 中这段逻辑已经移到别的类里，原始缺陷是否已修复没有核实。
 
 ## 5. nightly 使用的镜像与更新机制
 

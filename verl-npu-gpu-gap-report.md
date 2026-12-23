@@ -217,7 +217,7 @@ flowchart LR
 | 时间 | GPU 侧 | NPU 侧 |
 | --- | --- | --- |
 | 12-07 | #9078 把 SGLang 升到 1.0.0。PR 上 25 个 GPU 及通用工作流中 24 个通过，合入后当天生效 | 同一个 PR 的 NPU 检查在旧镜像上运行，报 `ImportError: cannot import name 'admin_auth_headers'`，PR 带着这个失败合入。当晚 nightly 的两个 0.6B SGLang 作业报同一个错 |
-| 12-07、12-08 | 不涉及 | nightly 的 30B SGLang 作业报 `SyntaxError`。测试脚本用 `sed` 按行号注释镜像里 SGLang 的源码，行号与镜像里 SGLang 0.5.20 的源码对不上，文件被改坏 |
+| 12-07、12-08 | 不涉及 | nightly 的 30B SGLang 作业报 `SyntaxError`。测试脚本为了绕过 SGLang 的一个缺陷，用 `sed` 按行号注释镜像里 SGLang 的源码，原因见 `notes/deps-examples.md` 的 4.5 节。行号与镜像里 SGLang 0.5.20 的源码对不上，文件被改坏 |
 | 12-09 | 不涉及 | #9134 把 Dockerfile 改到 v1.0.0，PR 中不构建镜像。合入触发的构建发布了新镜像，当晚 nightly 的环境里已经是 SGLang 1.0.0。导入错误消失，但作业仍然失败，原因见下表 |
 | 12-13、12-15 | 不涉及 | #9153 修改了 verl 的代码，#9189 修改了测试脚本。12-15 起 nightly 的 SGLang 作业通过 |
 
