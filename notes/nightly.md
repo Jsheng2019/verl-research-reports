@@ -139,6 +139,60 @@ PR 阶段的执行率是这个功能起作用的前提。12-21 02:43 至 12-23 0
 
 数据与脚本：`data/ci-q/` 下的 `router_runs.json`、`router_records.json`、`collection_runs.json` 和 `collection_details.json`；脚本是 `scripts/ci-q/` 下的 `router_runs.py` 和 `collection_runs.py`。
 
+### 5.2 GPU 合入后测试与 NPU 对应工作流的范围和通过率（2026-12-23 补充）
+
+GPU 在合入 main 后触发的 18 个测试工作流中，有 13 个在 NPU 上有名称对应的工作流。另外 5 个没有 NPU 对应的工作流：`e2e_sft_vlm.yml`、`e2e_v1_separate_async_opd.yml`、`e2e_ppo_trainer_torchtitan_vllm.yml`、`e2e_ppo_grpo_trainer_trtllm.yml` 和 `e2e_ppo_trainer_megatron_vllm_rocm.yml`。NPU 的 `e2e_ascend.yml` 在 FSDP 上测试 PPO 和 GRPO，这部分在 GPU 上包含在 `e2e_ppo_trainer_megatron_vllm_2.yml` 里。
+
+NPU 的 14 个对应工作流由每日的覆盖率采集任务运行。下面的比较［已核实］依据三样东西：工作流里的测试步骤名称、工作流引用的测试文件和脚本、训练脚本里的配置项。测试步骤按步骤名称以 Test、Running、Run、Train、Profiling 或 E2E 开头统计。
+
+| 测试内容 | GPU 工作流 | 测试步骤 | NPU 工作流 | 测试步骤 | NPU 没有的测试 |
+|---|---|---|---|---|---|
+| Megatron 加 vLLM | `e2e_ppo_trainer_megatron_vllm.yml` | 7 | `e2e_ppo_trainer_megatron_vllm_ascend.yml` | 1 | `run_ppo_trainer_megatron.sh` 的 Megatron-Bridge、FP8 rollout、Megatron 与 FSDP 混合的 PPO 三种配置。NPU 只运行 `run_qwen3_5_35b_grpo_megatron.sh` |
+| Megatron 加 vLLM，以及 FSDP 训练 | `e2e_ppo_trainer_megatron_vllm_2.yml` | 18 | `e2e_ppo_trainer_megatron_vllm_2_ascend.yml` | 7 | `run_ppo_trainer_megatron.sh` 的融合算子、FP8、Megatron-Bridge LoRA 三种配置；`run_function_reward.sh` 的断点恢复后继续训练和 GRPO LoRA 两个步骤；FSDP checkpoint 的合并测试 |
+| Megatron 加 SGLang | `e2e_ppo_trainer_megatron_sglang.yml` | 5 | `e2e_ppo_trainer_megatron_sglang_ascend.yml` | 4 | FP8 rollout 这一种配置 |
+| SGLang 加 rmpad | `e2e_ppo_trainer_megatron_sglang_2.yml` | 4 | `e2e_ppo_trainer_megatron_sglang_2_ascend.yml` | 2 | VLM 的 GRPO 训练，以及 torch 和 triton 两种融合算子的变体。NPU 多一个 Qwen3.5-2B 的测试 |
+| VeOmni 加 vLLM | `e2e_ppo_trainer_veomni_vllm.yml` | 3 | `e2e_ppo_trainer_veomni_vllm_ascend.yml` | 3 | 无 |
+| SFT | `e2e_sft_llm.yml` | 6 | `e2e_sft_llm_ascend.yml` | 5 | liger 内核的配置；`sft/test_sft_engine_all.sh`（TileLang 跨引擎测试） |
+| V1 异步训练 | `e2e_v1_separate_async.yml` | 2 | `e2e_v1_separate_async_ascend.yml` | 2 | 无，两边都运行 FSDP2 和 Megatron 两种配置 |
+| 模型层 | `model.yml` | 7 | `model_ascend.yml` | 9 | 无，两边运行相同的 6 个测试文件 |
+| 单元测试 | `gpu_unit_tests.yml` | 3 | `npu_unit_tests.yml` | 6 | `utils/test_special_linear_cross_entropy_tp.py`。NPU 多 3 个 NPU 专用的测试文件 |
+| vLLM 奖励模型 | `reward_model_vllm.yml` | 5 | `reward_model_vllm_ascend.yml` | 4 | `special_e2e/run_v1_colocate_async_disrm.sh` |
+| SGLang 奖励模型 | `reward_model_sglang.yml` | 2 | `reward_model_sglang_ascend.yml` | 2 | 无 |
+| vLLM rollout | `vllm.yml` | 9 | `vllm_ascend.yml` | 6 | `test_vllm_prefix_cache_versioning.py`、`test_vllm_rank_local_bake.py`、`checkpoint_engine/test_d2h_checkpoint_engine.py`，以及 5 个需要 vllm 的 CPU 测试 |
+| SGLang rollout | `sgl.yml` | 3 | `sgl_ascend.yml` | 2 | `test_sglang_score_centering.py`、`checkpoint_engine/test_special_server_adapter.py`。NPU 多一个多模态 agent loop 测试 |
+| FSDP 上的 PPO 和 GRPO | 包含在上表第二行 | 不适用 | `e2e_ascend.yml` | 6 | 不适用 |
+
+合计 GPU 74 个测试步骤，NPU 59 个。
+
+模型规模：GPU 合入后测试的真实权重都在 2B 以下，Qwen3-30B-A3B 用占位模型。NPU 的对应工作流多数也在 2B 以下，另有三个使用真实权重的测试，各训练 1 步：Qwen3-8B（`run_qwen3_8b_grpo_profiling.sh`）、Qwen3-VL-8B-Instruct（`run_qwen3_vl_8b_Instruct_fsdp2_npu.sh`，由工作流传入 `TOTAL_TRAINING_STEPS=1`）和 Qwen3.5-35B-A3B（`run_qwen3_5_35b_grpo_megatron.sh`）。`e2e_ascend.yml` 里的 Qwen3-30B-A3B 同样使用占位模型（`USE_DUMMY_MODEL=True`）。
+
+通过情况［已核实］：
+
+| 测试内容 | GPU 合入后的运行次数 | 成功率 | 不含取消 | NPU 对应工作流在每日运行中的通过次数 |
+|---|---|---|---|---|
+| Megatron 加 vLLM | 99 | 65.7% | 81.2% | 18 / 19 |
+| Megatron 加 vLLM，以及 FSDP 训练 | 99 | 72.7% | 92.3% | 8 / 8 |
+| Megatron 加 SGLang | 99 | 58.6% | 74.4% | 2 / 3 |
+| SGLang 加 rmpad | 99 | 62.6% | 76.5% | 3 / 3 |
+| VeOmni 加 vLLM | 99 | 78.8% | 91.8% | 8 / 8 |
+| SFT | 158 | 75.3% | 93.0% | 19 / 19 |
+| V1 异步训练 | 91 | 76.9% | 97.2% | 8 / 8 |
+| 模型层 | 158 | 64.6% | 84.3% | 8 / 8 |
+| 单元测试 | 99 | 69.7% | 87.3% | 5 / 8 |
+| vLLM 奖励模型 | 158 | 72.2% | 93.4% | 18 / 19 |
+| SGLang 奖励模型 | 158 | 76.6% | 92.4% | 2 / 3 |
+| vLLM rollout | 158 | 51.9% | 70.7% | 8 / 8 |
+| SGLang rollout | 99 | 53.5% | 71.6% | 3 / 3 |
+| FSDP 上的 PPO 和 GRPO | 不适用 | 不适用 | 不适用 | 6 / 8 |
+| 合计 | 不适用 | 不适用 | 不适用 | 116 / 125，即 93% |
+
+- GPU 的数字来自 11-23 至 12-22 合入 main 后的运行。NPU 的数字来自 12-04 至 12-22 的 19 次每日运行。14 个工作流接入每日运行的时间不同：5 个从 12-04 起每天运行，共 19 次；6 个从 12-15 起运行，共 8 次；3 个从 12-20 起运行，共 3 次。
+- 一个工作流在一次运行中算作通过，条件是它的全部作业都成功。19 次运行共有 200 个作业，190 个成功。
+- NPU 的每日运行没有被取消的记录。GPU 合入后的运行约有 20% 在开始前被取消，所以“不含取消”一列更适合与 NPU 比较。
+- 通过率高不等于有人看护：这些工作流每天只运行一次，结果最长要等一天，失败后没有通知，也没有跟进。
+
+数据与脚本：`data/ci-q/scope_pairs.txt` 和 `data/ci-q/collection_per_workflow.json`；脚本是 `scripts/ci-q/` 下的 `scope_pairs.py`。
+
 ## 6. 运行历史与稳定性
 
 ### 6.1 定时运行（2026-11-07 至 2026-12-22）[已核实]

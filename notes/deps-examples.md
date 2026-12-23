@@ -125,6 +125,23 @@ ValueError: The total number of <|image_pad|> tokens in the prompts should be th
 
 [#6820](https://github.com/verl-project/verl/pull/6820) 在 2026-06-25 合入，把 `requirements-npu.txt` 中的 numpy 放宽到 `>=2.0.0`。[#6900](https://github.com/verl-project/verl/pull/6900) 在 6 天后合入，改回 `<2.0.0`。它的 PR 说明写的原因是 “triton-ascend 3.2.1 depends on numpy==1.26.4”。
 
+### 3.5 GPU 侧改动依赖文件时，NPU 侧的反应（2026-12-23 补充）[已核实]
+
+GPU 侧的依赖由 `uv.lock` 固定。GPU 测试工作流的 PR 路径过滤包含 `pyproject.toml` 和 `uv.lock`（例如 `e2e_ppo_trainer_megatron_vllm.yml` 中 `pyproject.toml` 出现 2 次、`uv.lock` 出现 4 次），作业用 `uv run --frozen` 安装，所以依赖升级在 PR 中就得到验证。NPU 侧对这类改动没有对应的检查：
+
+| GPU 侧的改动 | NPU 侧的反应 | 依据 |
+|---|---|---|
+| 只改 `uv.lock` | 不选中任何 NPU 工作流 | `scripts/ci/coverage/pr_paths.json` 的 14 组路径规则都不含 `uv.lock`；覆盖率映射只记录 `verl/` 下的代码 |
+| 改 `pyproject.toml`、`requirements-npu.txt` 或 `setup.py` | 选中 3 个工作流 | 这三个文件出现在 `e2e_ascend.yml`、`e2e_ppo_trainer_megatron_vllm_ascend.yml` 和 `e2e_v1_separate_async_ascend.yml` 的路径规则里（`pr_paths.json:20-22`、`100-102`、`149-151`） |
+| 被选中的工作流能否发现版本问题 | 多数情况下不能 | NPU 作业使用现成的镜像，再执行 `pip install --no-deps -e .`；`.github/workflows/` 下名称含 `ascend` 或 `npu` 的工作流都不引用 `requirements-npu.txt`、`pyproject.toml` 或 `uv.lock` |
+| 镜像构建 | PR 阶段不构建 | `docker-build-ascend-*.yml` 的触发方式是 `push`、`schedule` 和 `workflow_dispatch`；构建作业的条件是 `github.event_name != 'pull_request'`（`docker-build-ascend-a3.yml:25,136`） |
+| nightly | 不受影响 | nightly 使用镜像里的版本 |
+| 版本比对 | 没有 | `scripts/`、`docs/`、`tests/special_npu/`、`.github/workflows/` 和 `docker/` 中，提到 `uv.lock` 的只有 GPU 工作流和 `.github/workflows/README.md` |
+
+实例是 #9078：它把 `uv.lock` 中的 sglang 升到 1.0.0，GPU 侧在 PR 中通过了 24 个工作流。NPU 侧的 SGLang 作业在 PR 阶段用旧镜像运行，报 `ImportError: cannot import name 'admin_auth_headers'`（见 4.2 节）。PR 照常合入。
+
+要提前发现这类问题，可以补三项，按成本从低到高：版本差异检查（`uv.lock` 中 sglang、vllm、transformers、torch 的版本变化时与 NPU 的版本声明比较）；在 PR 中把 NPU 的依赖清单叠加安装到现有镜像上并运行单元测试；Dockerfile 有改动时在 PR 中构建镜像并让 NPU 作业使用。这三项是建议。
+
 ## 4. 案例：SGLang 升级到 1.0.0
 
 ### 4.1 两条更新线

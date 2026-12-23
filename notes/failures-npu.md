@@ -104,11 +104,52 @@
 - **SGLang 不兼容的具体报错**（4 种，归为一类）：`RuntimeError: SGLang only supports sm75 and above.`、`AttributeError: 'DriverConfig' object has no attribute '_active'`、`TypeError: 'NoneType' object is not subscriptable`、`ImportError: cannot import name 'admin_auth_headers'`。
 - **内存超限的基线失败为 0 次。** 62 次基线不达标中，内存实际值与基线的差值最大是 +0.41 GB，其余为 0 或负数。
 
+主 nightly 的 143 个失败或取消的作业，按具体问题归并如下（2026-12-23 补充，已核实）。类别名称与上面的总表一致：取消 16 个，基线指标不达标 54 个，环境或基础设施 34 个，代码或依赖缺陷导致训练失败 39 个。
+
+| 类别 | 具体问题 | 作业数 | 日期 | 作业 |
+|---|---|---|---|---|
+| 取消，没有开始运行 | 11-23 的三个运行在容器初始化时被取消 | 12 | 11-23 | 全部 12 个作业 |
+| 基线指标不达标 | 见第 4 节 | 54 | 11-24 至 12-21 | 4 个做基线检查的作业 |
+| 环境或基础设施 | 镜像缺少 `megatron.bridge` | 26 | 11-24 至 12-06 | `grpo-qwen3-30b-megatron-sglang` 13 个，`quick_start_qwen3_0_6b_megatron_sglang` 13 个 |
+| 代码或依赖缺陷 | SGLang 版本或接口不兼容 | 22 | 12-01 至 12-14 | 见下表 |
+| 代码或依赖缺陷 | Triton 核 UB 溢出 | 8 | 12-08 | 8 个不同的 vLLM 作业 |
+| 代码或依赖缺陷 | `enable_dp_attention` 参数不被接受 | 6 | 12-09 至 12-14 | `grpo-qwen3-30b-megatron-sglang` |
+| 环境或基础设施 | HCCL 初始化失败（error code 7） | 6 | 11-24 至 11-28 | `grpo_qwen3_5_2b_fsdp2_vllm` 2 个，`gspo-qwen3-8b-fsdp2-vllm` 2 个，`grpo_qwen3_5_2b_fsdp_turbo_vllm` 1 个，`quick_start_qwen3_0_6b_fsdp2_vllm` 1 个 |
+| 取消 | 运行 180 分钟后达到作业超时 | 4 | 11-26 至 11-29 | `gspo-qwen3-30b-megatron-vllm` |
+| 代码或依赖缺陷 | `SyntaxError: unmatched ')'` | 2 | 12-07、12-08 | `grpo-qwen3-30b-megatron-sglang` |
+| 环境或基础设施 | runner 或容器故障 | 1 | 11-29 | `grpo_qwen3_5_2b_fsdp_turbo_vllm` |
+| 环境或基础设施 | 进程组初始化超时（30 分钟） | 1 | 12-20 | `grpo-qwen3-30b-megatron-sglang` |
+| 代码或依赖缺陷 | 原因未定位 | 1 | 12-18 | `quick_start_qwen3_0_6b_megatron_sglang` |
+| 合计 | | 143 | | |
+
+SGLang 版本或接口不兼容的 22 个作业，按报错分：
+
+| 报错 | 作业数 | 日期 | 作业 |
+|---|---|---|---|
+| `RuntimeError: SGLang only supports sm75 and above.` | 8 | 12-09 至 12-12 | `quick_start_qwen3_0_6b_fsdp2_sglang` 4 个，`quick_start_qwen3_0_6b_megatron_sglang` 4 个 |
+| `AttributeError: 'DriverConfig' object has no attribute '_active'` | 6 | 12-01 至 12-14 | `quick_start_qwen3_0_6b_fsdp2_sglang` 4 个，`quick_start_qwen3_0_6b_megatron_sglang` 2 个 |
+| `ImportError: cannot import name 'admin_auth_headers'` | 4 | 12-07、12-08 | 两个 SGLang 的 quick start 作业各 2 个 |
+| `TypeError: 'NoneType' object is not subscriptable` | 4 | 12-03 至 12-06 | `quick_start_qwen3_0_6b_fsdp2_sglang` |
+
+补充报告 6.2 节把上表中的“镜像缺少 `megatron.bridge`”“SGLang 版本或接口不兼容”“`enable_dp_attention`”三类合并称为“运行环境缺少组件或版本不兼容”，把 4 个运行超时的作业计入“环境或基础设施问题”。两处的分类名称不同，作业数相同。
+
 ## 4. 基线检查失败
 
 ### 4.1 检查的内容
 
-主 nightly 的 12 个作业中有 5 个做基线检查：`ppo-qwen3-8b-fsdp-vllm`、`grpo_qwen3_vl_8b_Instruct_fsdp2_vllm`、`gspo-qwen3-8b-fsdp2-vllm`、`gspo-qwen3-30b-megatron-vllm` 和 `grpo-qwen3-30b-megatron-sglang`。其余 7 个作业只看退出码。GLM-5.2 多机 nightly 也做基线检查。DAPO 作业的检查被注释掉了，注释写的原因是性能指标不稳定。
+**基线是什么。** 基线是一份参照值。先在一个认为正常的版本上运行一次训练，把 5 个指标记进一个文本文件，以后每次 nightly 运行都与它比较。每个作业有一份基线文件，位于配套仓库的 `baseline/a3/nightly_log/<作业>/baseline_<作业>.txt`。例如 PPO 作业的基线：
+
+```text
+actor/perf/max_memory_allocated_gb:22.231838
+timing_s/step:74.86
+perf/throughput:68.56
+critic/rewards/mean:0.3321022
+training/rollout_probs_diff_mean:0.00411193
+```
+
+**为什么要有基线。** 只看退出码只能发现训练崩溃，发现不了训练变慢、更占内存或效果变化。吞吐和单步耗时反映训练是否变慢，内存反映显存占用是否升高。`critic/rewards/mean` 是训练批次的平均奖励（`verl/trainer/ppo/metric_utils.py:562`），用来反映训练效果是否偏离正常值。`training/rollout_probs_diff_mean` 是推理引擎和训练模型对同一段回答算出的对数概率之差的平均值（`verl/trainer/utils/debug/metrics.py:78,129`），用来反映训练和推理是否一致。`perf/throughput` 的定义是总 token 数除以耗时和卡数之积（`verl/trainer/ppo/metric_utils.py:689`）。
+
+**哪些作业做这项检查。** 主 nightly 的 12 个作业中有 5 个做基线检查：`ppo-qwen3-8b-fsdp-vllm`、`grpo_qwen3_vl_8b_Instruct_fsdp2_vllm`、`gspo-qwen3-8b-fsdp2-vllm`、`gspo-qwen3-30b-megatron-vllm` 和 `grpo-qwen3-30b-megatron-sglang`。其余 7 个作业只看退出码。GLM-5.2 多机 nightly 也做基线检查。DAPO 作业的检查被注释掉了，注释写的原因是性能指标不稳定。
 
 检查脚本（`verl-ascend-recipe/baseline/check_npu.py`）和基线文件在配套仓库的 `baseline/` 目录下，nightly 运行时从 `main` 分支下载。脚本从训练日志中取出 5 个指标，逐项与基线文件比较。任何一项不达标，作业就失败。
 
@@ -121,6 +162,18 @@
 | rollout 概率差 `training/rollout_probs_diff_mean` | 第 5 至 14 步的平均值 | 相对变化不超过 5% | 双向 |
 
 内存只在最后一步取值，并且只拦升高。脚本注释写明的原因是 rollout 采样每晚有约 3 GB 的波动，占用降低不算回退。
+
+**一次实际的检查输出。** 下面是 `ppo-qwen3-8b-fsdp-vllm` 在 12-21 的输出，A 是本次运行的值，B 是基线：
+
+```text
+【内存，超出基线>1GB】actor/perf/max_memory_allocated_gb | A=15.166973 B=22.231838 | 差值=-7.064865
+【性能，下降幅度<=5%】perf/throughput                  | A=73.918133 B=68.560000 | 变化=7.82%
+【性能，上升幅度<=5%】timing_s/step                    | A=67.527821 B=74.860000 | 变化=-9.79%
+【精度，绝对值差值<=0.05】critic/rewards/mean          | A=0.401562 B=0.332102   | 差值=0.069460
+【精度，变化率<=5%】training/rollout_probs_diff_mean   | A=0.004021 B=0.004112   | 变化=-2.21%
+```
+
+这次运行的内存更少，吞吐更高，单步耗时更短。作业失败只因为奖励比基线高出 0.069，超过 0.05 的阈值。
 
 ### 4.2 各作业的结果（已核实，取自日志中的指标行）
 
@@ -166,6 +219,8 @@ ppo-qwen3-8b-fsdp-vllm 通过的 4 次运行中，rewards 与基线的差值分�
 4. **吞吐和单步耗时不达标：11 次运行。** 全部发生在 11-24 至 12-07，12-07 之后没有再出现。原因未能核实。
 
 rewards 和 probs_diff 是双向判定，数值变好也会失败。probs_diff 的基线只有 0.004 至 0.006，5% 的相对阈值很容易触发。
+
+基线检查要可靠，需要两个条件：每次运行的条件与采集基线时相同，包括硬件、代码、镜像和测试配置，条件变化后重新采集基线；阈值与指标自身的波动范围相适应。
 
 ### 4.5 读取 A2 基线的问题及其修复
 
