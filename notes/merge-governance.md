@@ -2,7 +2,7 @@
 
 > 对应报告：主报告 [3.10 PR 合入把关](../verl-npu-gpu-gap-report.md#310-pr-合入把关)、[3.11 社区维护活跃度](../verl-npu-gpu-gap-report.md#311-社区维护活跃度)
 
-调研日期：2026-12-22。范围：只看 `verl-project/verl`。所有数字都可以用 `scripts/merge-governance/` 下的脚本从 `data/merge-governance/` 中的数据重新算出。
+调研日期：2026-12-22（第 8 节与附录 B 的数据截至 2026-12-23）。范围：只看 `verl-project/verl`。第 1 至 7 节的数字可以用 `scripts/merge-governance/` 下的脚本从 `data/merge-governance/` 中的数据重新算出；第 8 节的 12 月失败 job 明细来自 GitHub Actions 的 PR 检查结果和工作流日志。
 
 ## 目录
 
@@ -26,11 +26,19 @@
   - [6.3 提交邮箱域名](#63-提交邮箱域名)
   - [6.4 评审参与](#64-评审参与)
 - [7. issue](#7-issue)
-- [8. 结论](#8-结论)
+- [8. 2026 年 12 月带失败 NPU job 合入的 PR 与失败原因](#8-2026-年-12-月带失败-npu-job-合入的-pr-与失败原因)
+  - [8.1 口径与范围](#81-口径与范围)
+  - [8.2 失败原因分类（86 个 job）](#82-失败原因分类86-个-job)
+  - [8.3 按 PR 归责](#83-按-pr-归责)
+  - [8.4 合入治理数据](#84-合入治理数据)
+  - [8.5 时间线索](#85-时间线索)
+  - [8.6 回答：是否都是依赖或镜像适配问题](#86-回答是否都是依赖或镜像适配问题)
+- [9. 结论](#9-结论)
   - [已核实](#已核实)
   - [推断](#推断)
   - [未能核实](#未能核实)
 - [附录 A：合入时带失败或超时检查的 NPU 相关 PR（206 个）](#附录-a合入时带失败或超时检查的-npu-相关-pr206-个)
+- [附录 B：2026 年 12 月带失败 NPU job 合入的 35 个 PR](#附录-b2026-年-12-月带失败-npu-job-合入的-35-个-pr)
 
 ## 1. 口径与方法
 
@@ -263,7 +271,105 @@ NPU 为主组的个人邮箱以 qq.com（109 个）、hotmail.com（86 个）、
 - 评论情况：NPU 相关 issue 的评论数中位数是 2，14.0% 没有任何评论，未关闭的里面这一比例是 17.9%；全部 issue 的对应数字是 11.5% 和 17.7%。
 - NPU 相关 issue 的创建数量在 2026 年 6 月最多（38 个），2026 年 12 月截至 22 日有 13 个。
 
-## 8. 结论
+
+## 8. 2026 年 12 月带失败 NPU job 合入的 PR 与失败原因
+
+### 8.1 口径与范围
+
+- **时间范围**：2026-12-01 至 2026-12-23 合入 `main` 的 PR，共 **129 个**。数据抓取于 2026-12-24，12-24 当天没有新的合入。
+- **入选条件**：PR 最终 head commit 的 check rollup 中存在结论为 `FAILURE`、`ERROR` 或 `TIMED_OUT` 的 NPU job。既包括 12-04 之后 `Precision tests (Ascend)` 工作流下的子 job，也包括此前独立 NPU 工作流的 job。
+- **结果**：**35 个 PR** 带有失败的 NPU job，共 **86 个失败 job 实例**。另有 **19 个被取消的 NPU job**，分布在 `#8721、#9009、#9338、#9419、#9467` 五个 PR 上，没有计入失败；`#8965` 只有被取消的 NPU job、没有失败的 NPU job，因此不在 35 个 PR 内。
+- **“强制合入”的说明**：第 2 节已经核实，`main` 没有要求状态检查通过的规则，所以这里统计的是“最终提交上存在失败 NPU job 的已合入 PR”，不代表每次合入都是维护者主动绕过了门禁。35 个 PR 中有 13 个在合入时失败的 NPU job 还没有结束，其中 8 个的全部失败 job 在合入后才开始。
+- **核对方式**：对 86 个失败 job 对应的 71 个不同 workflow run 下载了完整日志压缩包，按测试失败摘要、traceback、失败步骤和启动时打印的包版本逐条核对。
+
+### 8.2 失败原因分类（86 个 job）
+
+按根因分为三组，互不重叠。子类的 job 数为失败 job 实例数，一个 PR 可以在多个子类中出现。
+
+| 大类 | 子类 | 失败 job | 涉及 PR | 根因与日志证据 |
+| --- | --- | ---: | ---: | --- |
+| A. NPU 镜像 / 依赖 / 工具链适配 | SGLang 1.0.0 API 未同步：`admin_auth_headers` | 14 | 7 | 7 个 PR 各 2 个 job（`e2e_ppo_trainer_fsdp_sglang_ascend`、`reward_model_sglang_ascend`）：`ImportError: cannot import name 'admin_auth_headers' from 'sglang.srt.utils.auth'`。`#8899、#9078、#9084、#9089、#9106、#9110、#9146`。示例：[#9078 job 146378828762](https://github.com/verl-project/verl/actions/runs/47743159166/job/146378828762) |
+| A. NPU 镜像 / 依赖 / 工具链适配 | SGLang 1.0.0 镜像缺 `flashinfer_python>=0.7.4` 元数据 | 5 | 5 | 每个 PR 1 个 `e2e_ppo_trainer_fsdp_sglang_ascend`：`PackageNotFoundError: No package metadata was found for flashinfer_python` / `flashinfer_python with minimum required version 0.7.4 is not installed`。`#8940、#9042、#9122、#9195、#9197`。示例：[#8940 job 149301676461](https://github.com/verl-project/verl/actions/runs/48588263763/job/149301676461) |
+| A. NPU 镜像 / 依赖 / 工具链适配 | 旧 SGLang 0.5.10 镜像的 `get_device_capability` 返回 None | 7 | 7 | 每个 PR 1 个 `e2e_ppo_trainer_fsdp_sglang_ascend`：`model_runner.py:1082` 的 `if torch.cuda.get_device_capability()[0] < 8:` 触发 `TypeError: 'NoneType' object is not subscriptable`，同时 `torch.npu.get_device_capability isn't implemented!`。`#8203、#8947、#8963、#8978、#9009、#9036、#9077`。示例：[#8203 job 144235103037](https://github.com/verl-project/verl/actions/runs/47101190334/job/144235103037) |
+| A. NPU 镜像 / 依赖 / 工具链适配 | 12-23 新镜像：`triton-ascend 3.6.0.post3` 下 softcap LCE UB 溢出 | 6 | 2 | `#9338`×3、`#9419`×3：`ub overflow, requires 1847296 bits while 1572864 bits available!`，失败用例为 `test_fsdp2_fused_lm_head_bias_scale_and_softcap_vs_eager[triton]`、`test_fused_linear_cross_entropy_pre_and_post_scale_with_softcap[triton]`、`test_linear_cross_entropy_bias_and_softcap_matches_pytorch[1-True-False-10.0-triton]`。示例：[#9338 job 158581180585](https://github.com/verl-project/verl/actions/runs/51331437462/job/158581180585) |
+| A. NPU 镜像 / 依赖 / 工具链适配 | 12-23 新镜像：vLLM 0.34 算子异常 507035 / `_topk_log_softmax_kernel` | 4 | 3 | `#9338` 的 v1 async×1、`#9419` 的 v1 async×1 + `reward_model_vllm_ascend`×1、`#9467` 的 v1 async×1：`npuSynchronizeDevice ... error code is 507035`、`current working operator name is _topk_log_softmax_kernel`、`The UB address accessed by the VEC instruction is not aligned`，随后报 `ValueError: Received an empty list as keys`。示例：[#9338 job 158581179641](https://github.com/verl-project/verl/actions/runs/51331437462/job/158581179641) |
+| A. NPU 镜像 / 依赖 / 工具链适配 | 12-23 新镜像：vLLM 0.34 配置校验 + pydantic 不可序列化 | 2 | 2 | `#9338`、`#9419` 的 `megatron_vllm_ascend` 35B job：`pydantic ValidationError: AuxOutput Connector requires prefix caching`，Ray 序列化异常时再报 `TypeError: cannot pickle 'pydantic_core._pydantic_core.ArgsKwargs' object`。示例：[#9338 job 158581180191](https://github.com/verl-project/verl/actions/runs/51331437462/job/158581180191) |
+| B. 主线回归 / 主线已有用例 / 测试 mock 缺陷 | `#9106` 引入的 Triton LCE Ascend 910 UB 溢出回归（自身） | 6 | 1 | `#9106` 在 Ascend 950（256KB UB）验证，但 12-08 的 CI 在 Ascend 910（192KB UB）上 6 个 job 全部因 `MLIRCompilationError` / `bishengir-compile` / `ub overflow, requires 2129920 bits while 1572864 bits available` 失败；`#9146` 的提交说明明确写 “regressed on Ascend 910 after #9106”。示例：[#9106 job 147217572324](https://github.com/verl-project/verl/actions/runs/47989363069/job/147217572324) |
+| B. 主线回归 / 主线已有用例 / 测试 mock 缺陷 | 上述回归被其他 PR 继承 | 13 | 2 | `#8899`×7、`#9110`×6，两者都合入在 `#9106` 之后、`#9146` 修复之前；同一批 LCE 测试和端到端测试因融合内核编译失败。示例：[#8899 job 148005476578](https://github.com/verl-project/verl/actions/runs/48216427779/job/148005476578) |
+| B. 主线回归 / 主线已有用例 / 测试 mock 缺陷 | `#8867` LCE TileLang 用例主线失败 | 1 | 1 | 纯文档/CI PR，但 `npu_unit_tests` 在 `test_local_reduce_matches_pytorch[1-tilelang]` 报 `aclnnIsFinite` / 507035 vector core exception。示例：[#8867 job 143202263233](https://github.com/verl-project/verl/actions/runs/46804880733/job/143202263233) |
+| B. 主线回归 / 主线已有用例 / 测试 mock 缺陷 | `#8203` 新增 `KVBatchMeta` 导入破坏既有测试 mock（自身） | 1 | 1 | `rollout_skip.py` 新增 `from transfer_queue import KVBatchMeta`；已有测试 `tests/utils/test_utils_skip.py` 把 `sys.modules["transfer_queue"]` 替换成只有 `kv_batch_get`/`kv_batch_put` 的 `SimpleNamespace`，于是 `ImportError: cannot import name 'KVBatchMeta'`。`#8203` 的 `gpu_unit_tests` 同样失败，说明不是 NPU 镜像缺包。示例：[#8203 job 144235103177](https://github.com/verl-project/verl/actions/runs/47101190356/job/144235103177) |
+| B. 主线回归 / 主线已有用例 / 测试 mock 缺陷 | 上述 `KVBatchMeta` 问题被 `#8963` 继承 | 1 | 1 | `#8963` 合入较晚，合并基线已带上 `#8203` 的改动 |
+| C. CI 基础设施 / 测试环境 / 资源 | 2-NPU runner 的 `npu-smi` 退出码 215 | 9 | 9 | `#8940、#9042、#9140、#9172、#9195、#9196、#9197、#9229、#9237`：pytest collection 时执行 `is_support_ipc()` → `get_npu_versions()` → `npu-smi info -t board -i 1`，但 K8s 给 2-NPU runner 分配的是非 0 board（例如 job 151448036184 只有 board 7），命令返回 215。由 `#9156` 拆分 2-NPU 测试后暴露，`#9254`（12-17，“discover a visible Ascend board for IPC version checks”）修复。示例：[#8940 job 149301687000](https://github.com/verl-project/verl/actions/runs/48588263553/job/149301687000) |
+| C. CI 基础设施 / 测试环境 / 资源 | 分布式端口冲突 `EADDRINUSE` | 10 | 8 | `#8201`×1、`#9009`×2、`#9078`×1、`#9082`×1、`#9326`×2、`#9338`×1、`#9390`×1、`#9403`×1：报错为 `DistNetworkError ... EADDRINUSE` 或 `OSError: [Errno 98] Address already in use`，端口各不相同。示例：[#8201 job 158253666495](https://github.com/verl-project/verl/actions/runs/51130201742/job/158253666495) |
+| C. CI 基础设施 / 测试环境 / 资源 | K8s runner `execCpToPod` 拷贝失败 | 3 | 3 | `#8963`、`#9196`、`#9391`：`execCpToPod: listing verification did not converge for /__w/_temp after 15 attempts; the pod-side copy is incomplete or torn`。示例：[#8963 job 144363539127](https://github.com/verl-project/verl/actions/runs/47120917683/job/144363539127) |
+| C. CI 基础设施 / 测试环境 / 资源 | host OOM 207001 | 2 | 1 | `#9419`：`e2e_ppo_trainer_fsdp_sglang_ascend` 在 `compute_ref_log_prob` 报 `aclrtMallocHostWithCfg, error code is 207001`；`e2e_ppo_trainer_megatron-deepseek_ascend` 在 SGLang prefill 分配 host 内存报同类错误（同时有 HCCL 65536 端口占用；后续 `CIMultiDictProxy` 不可 pickle 是 Ray 上报 aiohttp 异常时的次生错误）。示例：[#9419 job 158322478853](https://github.com/verl-project/verl/actions/runs/50973593227/job/158322478853) |
+| C. CI 基础设施 / 测试环境 / 资源 | gloo 通信超时 | 1 | 1 | `#9082` 的 `reward_model_vllm_ascend`：`Timed out waiting 1800000ms for send operation to complete`。示例：[#9082 job 147145329886](https://github.com/verl-project/verl/actions/runs/47965688762/job/147145329886) |
+| C. CI 基础设施 / 测试环境 / 资源 | vLLM EngineCore fork 后重复初始化 NPU | 1 | 1 | `#8721` 的 `vllm_ascend` job（实际 run 在 11-26）：`Cannot re-initialize NPU in forked subprocess. To use NPU with multiprocessing, you must use the 'spawn' start method`；与 `#8721` 的改动无关。示例：[#8721 job 139977212511](https://github.com/verl-project/verl/actions/runs/45768268892/job/139977212511) |
+
+三大类汇总：
+
+| 大类 | 失败 job | 占比 | 涉及 PR |
+| --- | ---: | ---: | ---: |
+| A. NPU 镜像 / 依赖 / 工具链适配 | 38 | 44.2% | 22 |
+| B. 主线回归 / 主线已有用例 / 测试 mock 缺陷 | 22 | 25.6% | 6 |
+| C. CI 基础设施 / 测试环境 / 资源 | 26 | 30.2% | 21 |
+| 合计 | 86 | 100% | 35（去重） |
+
+对用户提出的“主线依赖变更、NPU 镜像未及时适配”这一假说，可以按口径宽窄分成三档：
+
+- **严格符合**：只算 SGLang 1.0.0 升级导致的 `admin_auth_headers`（14 个 job、7 个 PR）和 `flashinfer_python`（5 个 job、5 个 PR），共 **19 个 job、12 个 PR**。两段本质上是同一轮 SGLang 依赖升级的 NPU 侧适配滞后。
+- **放宽到“NPU 镜像 / 依赖 / 工具链适配问题”**：再加上 12-23 新镜像带来的 softcap UB 溢出、vLLM 0.34 507035、pydantic 校验三类，共 12 个 job、3 个 PR，合计 **31 个 job、15 个 PR**。
+- **再放宽到“旧镜像自身的兼容问题”**：再加上旧 SGLang 0.5.10 镜像的 `NoneType`（7 个 job、7 个 PR），合计 **38 个 job、22 个 PR，占全部失败 job 的 44.2%**。
+
+其余 **48 个 job（55.8%）** 不是镜像依赖问题。
+
+### 8.3 按 PR 归责
+
+- **自身代码或测试引入失败：2 个 PR**
+  - `#8203`：1 个 `KVBatchMeta` 失败 job（另 1 个 SGLang `NoneType` 是外部镜像问题）。
+  - `#9106`：6 个 Triton LCE UB 溢出失败 job（另 2 个 `admin_auth_headers` 是外部镜像问题）。
+- **继承其他 PR 合入的主线回归：3 个 PR**
+  - `#8963`：继承 `#8203` 的 `KVBatchMeta`（另 2 个失败为旧 SGLang `NoneType` + `execCpToPod`）。
+  - `#8899`：7 个 LCE 失败继承 `#9106`（另 2 个为 `admin_auth_headers`）。
+  - `#9110`：6 个 LCE 失败继承 `#9106`（另 2 个为 `admin_auth_headers`）。
+- **纯外部原因（镜像/依赖、CI 环境、主线已有用例）：30 个 PR。**
+
+因此 **33/35** 的失败不是当前 PR 自身代码的问题；“非自身问题”并不等于“都是依赖或镜像滞后”，其中还有主线回归、测试框架和基础设施等多类原因。
+
+### 8.4 合入治理数据
+
+- 35 个 PR / 12 月已合入 main 的 129 个 PR = **27.1%**。
+- 86 个失败 NPU job；每个 PR 的失败 job 数分布：1 个 job 的 PR 16 个，2 个 job 的 11 个，3 个 job 的 3 个，6 个 job 的 1 个（`#9338`），8 个 job 的 3 个（`#9106、#9110、#9419`），9 个 job 的 1 个（`#8899`）。
+- 分组：其余 16 个、NPU 为主 12 个、顺带触及 NPU 5 个、GPU 专属 2 个。
+- 批准数：0 个批准的 PR 16 个，1 个批准 18 个，2 个批准 1 个（`#9082`）；作者本人合入 11 个。
+- 合入者：`wuxibin89` 28 个、`wucong25` 6 个、`beirong8kmiles` 1 个。
+- 失败与合入的先后：
+  - 21 个 PR 的全部失败 NPU job 在合入前已完成；
+  - 1 个 PR（`#8963`）有部分失败在合入前完成；
+  - 13 个 PR 在任一失败 NPU job 完成前就已合入，其中 8 个 PR 的全部失败 NPU job 在合入后才开始（`#8201、#9009、#9110、#9140、#9146、#9196、#9390、#9467`）。
+  - 即“合入时已能看到至少一个失败 NPU job”的是 **22/35**，其余 13 个是合入时 NPU job 仍在运行、合入后才失败。
+- 仓库 `protect-main` 规则没有 required status checks；这 35 个 PR 都是在 NPU job 最终失败的情况下合入的。
+
+### 8.5 时间线索
+
+1. **12-03 至 12-07：旧 SGLang 0.5.10 镜像的 `NoneType` 波次。** 日志显示 `Python 3.11.14 / sglang 0.5.10 / torch_npu 2.8.0.post2`，SGLang `model_runner.py:1082` 直接访问 `torch.cuda.get_device_capability()[0]`，该 torch_npu 告警未实现并返回 None。12-07 合入 `#8955` 后 `latest-sglang-a3-ubuntu` 切到 CANN 9.1.0 / `sglang 0.5.20`，这一类错误结束。
+2. **12-07 至 12-09：SGLang 1.0.0 升级后的 `admin_auth_headers` 波次。** 主线 `#9078`（12-07 13:45 +0800 合入）在 `verl/workers/rollout/sglang/http_server_engine.py` 新增 `from sglang.srt.utils.auth import admin_auth_headers, bearer_auth_headers`；当时 NPU 镜像仍没有该符号，12-08 至 12-09 的 14 个 job 因此失败。NPU 侧 `#9134`（12-09 21:13 +0800 合入）升级 Ascend A2/A3 的 SGLang 路径，12-10 起日志变为 `sglang 1.0.0`，错误消失。
+3. **12-10 至 12-18：SGLang 1.0.0 镜像的 `flashinfer_python` 阶段。** SGLang 1.0.0 启动时执行 `assert_pkg_version("flashinfer_python", "0.7.4")`，但 NPU 镜像中找不到其分发包元数据；5 个 PR 反复失败。
+4. **12-08 至 12-09：`#9106` 的 LCE UB 溢出回归。** `#9106` 在 `lce_asc.py` 上的改动在 Ascend 910（192KB UB）上触发 `MLIRCompilationError` / `bishengir-compile` UB 溢出；`#9106` 自身 6 个 job 失败，`#8899`、`#9110` 继承 13 个 job。`#9146`（12-09 18:52 +0800 合入，“fix Ascend 910 UB overflow and sync lock in Triton LCE”）修复后错误消失；`#9133` 另修复了 `pytest-of-unknown` 临时目录问题。
+5. **12-03：`#8203` 的 `KVBatchMeta` 测试 mock 问题。** `#8203` 新增 `from transfer_queue import KVBatchMeta`，破坏已有 `tests/utils/test_utils_skip.py` 的 `SimpleNamespace` mock；`#8203` 自身 `npu_unit_tests` 失败，`#8963` 继承同一失败，且 `#8203` 的 `gpu_unit_tests` 也失败，排除“NPU 镜像缺包”。
+6. **12-10 至 12-17：2-NPU runner 的 `npu-smi` board 发现缺陷。** `#9156` 把 Ascend 单测拆到 2-NPU runner 后，pytest collection 调用 `npu-smi info -t board -i 1` 返回 215（K8s 只暴露非 0 board，如 board 7），9 个 PR 受影响；`#9254`（12-17 16:12 +0800， “discover a visible Ascend board for IPC version checks”）修复。
+7. **12-22 至 12-23：Ascend 镜像升级到 vLLM 0.34 后的新波次。** 12-21 失败 job 日志仍是 `vllm 0.30.0+empty / torch_npu 2.10.0.post7 / triton-ascend 3.6.0.post2`；12-23 失败 job 日志变为 `vllm 0.34.0+empty / torch_npu 2.13.0.post1+dev20261216 / triton-ascend 3.6.0.post3`。主线 `#9436`（12-22 22:05 +0800 合入，“upgrade Ascend vLLM builds to 0.34.0”）升级了 Ascend 镜像；12-23 的 `#9338`、`#9419`、`#9467` 三个互不相关的 PR 出现相同的 softcap UB 溢出、507035 和 pydantic 校验失败。`#9467` 的提交说明明确说明 softcap UB 溢出是在 `#9338` 上观察到、由 `triton-ascend>=3.6.0.post3` 引起，并给出修复；`#9467` 自身只改了 `lce_asc.py`，却在 `v1_separate_async` 落入同一个 `_topk_log_softmax_kernel` 507035。
+
+### 8.6 回答：是否都是依赖或镜像适配问题
+
+不是。12 月带失败 NPU job 合入的 35 个 PR 中：
+
+- **严格符合“主线依赖升级、NPU 镜像未及时适配”的只有 19 个 job、12 个 PR**（SGLang 1.0.0 的 `admin_auth_headers` + `flashinfer_python`）。
+- **放宽到“NPU 镜像 / 依赖 / 工具链升级适配问题”是 31 个 job、15 个 PR**；再算上旧 SGLang 0.5.10 镜像自身的 `NoneType` 兼容缺陷，是 **38 个 job、22 个 PR（44.2%）**。
+- **其余 48 个 job（55.8%）不是镜像依赖问题**：包括主线融合内核回归（20）、测试 mock 缺陷（2）、2-NPU runner 的 `npu-smi` 测试框架问题（9）、端口冲突（10）、K8s runner 拷贝失败（3）、host OOM（2）、gloo 超时（1）、vLLM fork NPU 初始化错误（1）。
+- 从开发者视角看，**33/35 的失败不是当前 PR 自身代码问题**；但其中只有约 15 个 PR（严格 12 个）能明确归到“依赖/镜像适配”，其余要么是 NPU 镜像自身兼容/打包缺陷，要么是主线回归、测试框架或基础设施问题。
+
+## 9. 结论
 
 ### 已核实
 
@@ -275,6 +381,7 @@ NPU 为主组的个人邮箱以 qq.com（109 个）、hotmail.com（86 个）、
 6. NPU 为主 PR 的批准高度集中：只有 13 位批准人，前 3 位占全部批准的 85.9%，wucong25 一人批准了 318 个、合入了 310 个。
 7. NPU 相关 PR 占 main 上合入 PR 的比例从 2025 年 3 月的 2.2% 上升到 2026 年 12 月的 50.8%。
 8. NPU 相关 issue 的关闭率是 64.8%，低于非 NPU 相关 issue 的 76.4%；但关闭得更快（15 天对 217 天），并且更常被标记为已完成（75.4% 对 51.1%）。
+9. 2026-12-01 至 12-23 合入 main 的 129 个 PR 中，35 个（27.1%）在最终提交上带有失败的 NPU job，共 86 个失败 job 实例；其中 22 个 PR 合入时至少已有一个失败 NPU job 可见。86 个失败 job 中，NPU 镜像/依赖/工具链适配 38 个（44.2%）、主线回归/已有用例/测试 mock 缺陷 22 个（25.6%）、CI 基础设施/环境 26 个（30.2%）；只有 2 个 PR（`#8203`、`#9106`）的失败由自身改动直接引入，3 个 PR 继承其他 PR 的主线回归，30 个 PR 为纯外部原因。
 
 ### 推断
 
@@ -501,3 +608,45 @@ NPU 为主组的个人邮箱以 qq.com（109 个）、hotmail.com（86 个）、
 | [#9403](https://github.com/verl-project/verl/pull/9403) [perf, worker, hardware, tests] refactor: optimize multi-label linear  | NPU 为主 | 2026-12-21 | wuxibin89 | wuxibin89 | 0 | 1 | vllm_ascend / vllm_ascend |
 | [#9155](https://github.com/verl-project/verl/pull/9155) [ci] test: add Kimi-K3 4-node nightly CI using the recipe patches | 顺带触及 NPU | 2026-12-22 | renjunying2 | wucong25 | 1 | 293 | type-coverage-check |
 | [#9391](https://github.com/verl-project/verl/pull/9391) [ci, hardware] fix: clean up vLLM workers and handle Ascend weight tra | NPU 为主 | 2026-12-22 | renjunying2 | wucong25 | 1 | 33 | e2e_ascend / E2E Ascend testing for RL training scenarios of LLM models |
+
+## 附录 B：2026 年 12 月带失败 NPU job 合入的 35 个 PR
+
+> 简写：`API`=`admin_auth_headers`；`FI`=`flashinfer_python`；`None`=旧镜像 `get_device_capability`；`LCE自身/继承`=#9106 UB 溢出；`新镜像`=12-23 vLLM 0.34 / triton-ascend post3；`KV`=`KVBatchMeta`；`端口`=EADDRINUSE；`exec`=execCpToPod；`gloo`=gloo 超时；`fork`=EngineCore fork；`OOM`=host OOM 207001。
+
+| PR | 合入日 | 分组 / 批准 / 合入人 | 失败 job | 根因构成 | 责任 |
+| --- | --- | --- | ---: | --- | --- |
+| [#8201](https://github.com/verl-project/verl/pull/8201) | 12-23 | 其余 / 1 / wuxibin89 | 1 | 端口×1（`reward_model_vllm_ascend`） | 外部 |
+| [#8203](https://github.com/verl-project/verl/pull/8203) | 12-03 | 其余 / 0 / wuxibin89 | 2 | KV×1（`npu_unit_tests`，自身）；None×1（`fsdp_sglang`） | **自身** + 镜像 |
+| [#8721](https://github.com/verl-project/verl/pull/8721) | 12-01 | 其余 / 1 / wuxibin89 | 1 | fork×1（`vllm_ascend`，run 为 11-26） | 外部 |
+| [#8867](https://github.com/verl-project/verl/pull/8867) | 12-02 | 顺带触及 NPU / 1 / wucong25 | 1 | LCE 用例×1（`npu_unit_tests`） | 外部（主线用例） |
+| [#8899](https://github.com/verl-project/verl/pull/8899) | 12-09 | 其余 / 0 / wuxibin89 | 9 | LCE 继承×7；API×2 | 继承 #9106 + 镜像 |
+| [#8940](https://github.com/verl-project/verl/pull/8940) | 12-11 | 顺带触及 NPU / 1 / wuxibin89 | 2 | FI×1；npu-smi×1 | 外部 |
+| [#8947](https://github.com/verl-project/verl/pull/8947) | 12-04 | NPU 为主 / 1 / wucong25 | 1 | None×1 | 外部（镜像） |
+| [#8963](https://github.com/verl-project/verl/pull/8963) | 12-03 | NPU 为主 / 1 / wuxibin89 | 3 | KV×1（继承 #8203）；None×1；exec×1 | 继承 + 外部 |
+| [#8978](https://github.com/verl-project/verl/pull/8978) | 12-03 | 顺带触及 NPU / 0（本人）/ wuxibin89 | 1 | None×1 | 外部（镜像） |
+| [#9009](https://github.com/verl-project/verl/pull/9009) | 12-04 | 其余 / 0（本人）/ wuxibin89 | 3 | 端口×2；None×1 | 外部 |
+| [#9036](https://github.com/verl-project/verl/pull/9036) | 12-04 | 顺带触及 NPU / 0（本人）/ wuxibin89 | 1 | None×1 | 外部（镜像） |
+| [#9042](https://github.com/verl-project/verl/pull/9042) | 12-14 | 其余 / 0 / wuxibin89 | 2 | FI×1；npu-smi×1 | 外部 |
+| [#9077](https://github.com/verl-project/verl/pull/9077) | 12-07 | 顺带触及 NPU / 0（本人）/ wuxibin89 | 1 | None×1 | 外部（镜像） |
+| [#9078](https://github.com/verl-project/verl/pull/9078) | 12-07 | GPU 专属 / 0（本人）/ wuxibin89 | 3 | API×2；端口×1 | 依赖升级 PR；失败因 NPU 镜像滞后 |
+| [#9082](https://github.com/verl-project/verl/pull/9082) | 12-08 | NPU 为主 / 2 / beirong8kmiles | 2 | 端口×1；gloo×1 | 外部 |
+| [#9084](https://github.com/verl-project/verl/pull/9084) | 12-09 | NPU 为主 / 1 / wucong25 | 2 | API×2 | 外部（镜像） |
+| [#9089](https://github.com/verl-project/verl/pull/9089) | 12-08 | 其余 / 1 / wuxibin89 | 2 | API×2 | 外部（镜像） |
+| [#9106](https://github.com/verl-project/verl/pull/9106) | 12-08 | 其余 / 0（本人）/ wuxibin89 | 8 | LCE 自身×6；API×2 | **自身** + 镜像 |
+| [#9110](https://github.com/verl-project/verl/pull/9110) | 12-08 | NPU 为主 / 0（本人）/ wuxibin89 | 8 | LCE 继承×6；API×2 | 继承 #9106 + 镜像 |
+| [#9122](https://github.com/verl-project/verl/pull/9122) | 12-10 | NPU 为主 / 1 / wucong25 | 1 | FI×1 | 外部（镜像） |
+| [#9140](https://github.com/verl-project/verl/pull/9140) | 12-18 | 其余 / 1 / wuxibin89 | 1 | npu-smi×1 | 外部（测试框架） |
+| [#9146](https://github.com/verl-project/verl/pull/9146) | 12-09 | NPU 为主 / 0（本人）/ wuxibin89 | 2 | API×2 | 外部（镜像） |
+| [#9172](https://github.com/verl-project/verl/pull/9172) | 12-14 | NPU 为主 / 1 / wucong25 | 1 | npu-smi×1 | 外部（测试框架） |
+| [#9195](https://github.com/verl-project/verl/pull/9195) | 12-14 | GPU 专属 / 1 / wuxibin89 | 2 | FI×1；npu-smi×1 | 外部 |
+| [#9196](https://github.com/verl-project/verl/pull/9196) | 12-14 | 其余 / 0 / wuxibin89 | 2 | exec×1；npu-smi×1 | 外部 |
+| [#9197](https://github.com/verl-project/verl/pull/9197) | 12-14 | 其余 / 1 / wuxibin89 | 2 | FI×1；npu-smi×1 | 外部 |
+| [#9229](https://github.com/verl-project/verl/pull/9229) | 12-17 | 其余 / 1 / wuxibin89 | 1 | npu-smi×1 | 外部（测试框架） |
+| [#9237](https://github.com/verl-project/verl/pull/9237) | 12-15 | 其余 / 1 / wuxibin89 | 1 | npu-smi×1 | 外部（测试框架） |
+| [#9326](https://github.com/verl-project/verl/pull/9326) | 12-17 | 其余 / 0 / wuxibin89 | 2 | 端口×2（`reward_model_sglang_ascend`、`npu_unit_tests`） | 外部 |
+| [#9338](https://github.com/verl-project/verl/pull/9338) | 12-23 | NPU 为主 / 1 / wuxibin89 | 6 | 新镜像：softcap×3、507035×1、pydantic×1；端口×1 | 外部（新镜像） |
+| [#9390](https://github.com/verl-project/verl/pull/9390) | 12-21 | 其余 / 0（本人）/ wuxibin89 | 1 | 端口×1（`megatron-deepseek`） | 外部 |
+| [#9391](https://github.com/verl-project/verl/pull/9391) | 12-22 | NPU 为主 / 1 / wucong25 | 1 | exec×1 | 外部 |
+| [#9403](https://github.com/verl-project/verl/pull/9403) | 12-21 | NPU 为主 / 0（本人）/ wuxibin89 | 1 | 端口×1（`vllm_ascend`） | 外部 |
+| [#9419](https://github.com/verl-project/verl/pull/9419) | 12-23 | 其余 / 1 / wuxibin89 | 8 | 新镜像：softcap×3、507035×2、pydantic×1；OOM×2 | 外部（新镜像 + 资源） |
+| [#9467](https://github.com/verl-project/verl/pull/9467) | 12-23 | NPU 为主 / 0（本人）/ wuxibin89 | 1 | 507035×1（`v1_separate_async`） | 外部（新镜像） |

@@ -15,6 +15,8 @@
   - [2.2 NPU 侧（main 分支）](#22-npu-侧main-分支)
   - [2.3 与 release 的差异](#23-与-release-的差异)
   - [2.4 verl_ascend_ci_coverage.pth 钩子的作用](#24-verl_ascend_ci_coveragepth-钩子的作用)
+  - [2.5 precision-test-npu.yml 的执行细节与降级路径](#25-precision-test-npuyml-的执行细节与降级路径)
+  - [2.6 覆盖率推荐的实际效果与局限](#26-覆盖率推荐的实际效果与局限)
 - [3. 工作流建档表](#3-工作流建档表)
 - [4. 成对工作流对照](#4-成对工作流对照)
   - [4.1 总表](#41-总表)
@@ -25,11 +27,13 @@
   - [5.3 两侧触发条件不对称的情况](#53-两侧触发条件不对称的情况)
 - [6. 硬件与运行环境](#6-硬件与运行环境)
 - [7. 对所有 PR 生效的检查](#7-对所有-pr-生效的检查)
+  - [7.1 PR Checks 的维度：workflow run、job 与 check-run](#71-pr-checks-的维度workflow-runjob-与-check-run)
 - [8. 历史](#8-历史)
 - [9. 运行历史抽样](#9-运行历史抽样)
   - [9.1 运行是否需要批准](#91-运行是否需要批准)
   - [9.2 已合入 PR 在最终提交上的单测结果](#92-已合入-pr-在最终提交上的单测结果)
   - [9.3 覆盖率采集](#93-覆盖率采集)
+  - [9.4 执行效率与刷量对比](#94-执行效率与刷量对比)
 - [10. 差距清单](#10-差距清单)
 - [11. NPU 领先或两侧对等的方面](#11-npu-领先或两侧对等的方面)
 - [12. 未能核实的事项](#12-未能核实的事项)
@@ -40,8 +44,9 @@
 2. 13 对成对工作流里，NPU 侧普遍是 GPU 步骤的子集，另有 4 个 GPU 的 PR 测试工作流没有 NPU 对应版本。GPU 有而 NPU 没有的测试集中在 FP8 rollout、Megatron-Bridge 相关步骤、LoRA 端到端训练、断点恢复，以及几项 vLLM 和 SGLang 的专项测试。
 3. NPU 测试只跑在 Atlas A3 的自托管机器上。A2 和 A5 只有镜像构建，没有任何测试。
 4. NPU 的被测环境是浮动标签的镜像加工作流内零散的版本固定，GPU 的被测环境由提交进仓库的 `uv.lock` 固定。
-5. NPU 一侧也有 GPU 没有的能力：基于覆盖率的测试选择、仓库内的镜像构建流水线、更多卡数和更大模型的用例、MindSpeed 和 FSDP-Turbo 等特有后端。
+5. NPU 一侧也有 GPU 没有的能力：基于覆盖率的测试选择、仓库内的镜像构建流水线、更多卡数和更大模型的用例、MindSpeed 和 FSDP-Turbo 等特有后端。覆盖率选择的机制完整，但目前受路径规则较宽和并集设计限制，实际改变测试选择的空间很小，见 2.6。
 6. 近期抽样显示，已合入 PR 在最终提交上的 NPU 单测大多没有成功结论，其中多数失败运行结束在合入的那一刻，推断是合入时测试还没有跑完。样本量小，只能作为线索。
+7. 两侧 PR 实际执行的量级接近（抽样推算 GPU 约 144 次/天、NPU 约 139 次/天）。GPU 覆盖的测试文件更多、单作业更快；NPU 单次成功墙钟更短，主要是因为每个工作流里运行的步骤更少。见 9.4。
 
 ## 2. 触发与路由机制
 
@@ -76,6 +81,96 @@
 - `startup.py:15-38` 在每个 Python 子进程启动时开启 coverage.py，并记录一份进程启动和退出的凭据。这样 Ray worker 等子进程执行的代码也能被统计。
 - 钩子只在覆盖率采集模式下安装，由 `scripts/ci/coverage/init.sh` 触发。普通 PR 运行时 `collect.py run` 直接用 `sh -e` 或 bash 执行原有命令，不导入 coverage（`collect.py:132-135`）。
 - GPU 一侧没有覆盖率采集，也没有基于覆盖率的推荐。GPU 只使用工作流自带的静态路径过滤。
+
+
+### 2.5 `precision-test-npu.yml` 的执行细节与降级路径
+
+- **触发与并发**：`pull_request` 目标为 `main` 或 `v0.*`，入口自身没有路径过滤（`precision-test-npu.yml:2-4`）。并发组为 `precision-npu-${{ github.event.pull_request.number }}`，`cancel-in-progress: true`（第 9-11 行），同一 PR 新推送会取消旧运行。默认权限 `contents: read`；只有 `coverage_recommendation` 额外申请 `actions: read` 和 `pull-requests: read`。
+- **作业链**：`coverage_recommendation`（`ubuntu-latest`，超时 20 分钟，`continue-on-error: true`）→ `recommend`（超时 10 分钟，`fetch-depth: 0` 完整 checkout）→ 14 个 `_ascend` 工作流并行调用。下游都写 `needs: recommend`，并检查 `!cancelled() && needs.recommend.result == 'success' && contains(fromJSON(needs.recommend.outputs.workflows), '<yml>')`；调用时不传 `with:`，因此 `coverage_mode` 为默认的 `false`。被跳过的调用显示为一条 skipped check，调用后展开成 `<调用 job> / <被调用 job>` 的 job check。
+- **基线选择**（`scripts/ci/coverage/baseline.py select`）：
+  - 从目标分支最近 14 天内、状态为 completed 的 `coverage-collection-npu.yml` 运行中找候选，只接受 `schedule` 或 `workflow_dispatch`，按创建时间从新到旧，优先最新 attempt；
+  - 只下载未过期的 `ascend-precision-map-<attempt>` 产物；
+  - 校验 `index.json` 的 `run_id`、`run_attempt`、`source_sha` 与实际运行一致，要求存在 `covstub/verl/__init__.py`，要求 `test_case_map.json` 结构合法（每个条目有 `files`、`file_count`、`line_count`，覆盖行号为整数），并结合 `coverage-collection-npu.yml` 和 14 个可复用工作流计算预期 job 集合、检查归档的 `collection_complete == true`；
+  - 优先取第一份 **complete** 基线；没有完整基线时取覆盖工作流数量最多的 **partial** 基线；都没有则输出空，后面退化为纯路径规则。
+- **推荐 action 的匹配方式**（`lb-actions/precision-test@bfb3e55…`，v1.1.1）：
+  - 通过 GitHub API 读取 PR diff，解析改动文件和改动行号；
+  - 函数级：用 base 源码把改动行归属到函数，若函数名出现在某个工作流的 `functions` map 中则推荐；
+  - 行级：对未命中函数的改动行，与各工作流 `files[改动文件]` 的行号集合求交集，`min-affected` 默认 1，命中一行即推荐；
+  - 重命名或删除的产品文件退化为文件级匹配；
+  - PR 修改 `.github/workflows/*.yml` 时直接把对应 yml 作为推荐结果；`tests/` 下测试脚本的改动在 verl 适配器里不直接映射到工作流，仍由 `pr_paths.json` 兜底；
+  - 结果去重后写入 `recommended_pytest_paths.txt`，里面一行是一个工作流 yml 文件名，不是 pytest 测试函数路径。
+- **合并规则**（`scripts/ci/coverage/route_pr.py`）：
+
+  ```python
+  by_path = 匹配 pr_paths.json 的 workflow 集合
+  by_coverage = set(recommended) ∩ set(pr_paths.json.keys())
+  selected = sorted(by_path | by_coverage)
+  ```
+
+  覆盖率推荐只能补充，不能取消路径规则命中的工作流；不在 14 个 `pr_paths.json` key 里的推荐名字会被丢弃。每次路由把 `ascend_workflow_selection=...` 和 step summary 写进日志，包含 `baseline_run`、`selector_outcome`、`precision_test`、`path_filters`、`running`。
+- **失败与降级路径**：
+
+| 情况 | 结果 |
+| --- | --- |
+| 14 天内没有可用基线、产物过期或校验失败 | `coverage_recommendation` 输出空，`recommend` 只用路径规则 |
+| `lb-actions/precision-test` 失败或超时 | `continue-on-error` 吞掉，路径规则照常生效 |
+| 覆盖率推荐成功但推荐 0 个工作流 | 路径规则照常生效 |
+| 路径规则也没有命中（如纯文档 PR） | `workflows=[]`，14 个下游全部 skipped |
+| `recommend` 作业本身失败（脚本报错、git diff 异常、超时） | 下游条件要求 `needs.recommend.result == 'success'`，**全部 skipped**；路径规则没有独立兜底 job，这是 fail-closed 的缺口 |
+| 同一 PR 有新推送 | 入口按 PR 编号取消旧运行，下游各自按 ref 再取消旧运行 |
+
+- **开销与风险**：每个 PR 固定多两个 `ubuntu-latest` 路由 job（超时上限合计 30 分钟），下游必须等 `recommend` 完成才开始；基线依赖每日采集产物完整且未超过 14 天；PR 自身修改 `pr_paths.json` 或 `route_pr.py` 会影响本次路由结果；外部 action 固定到 commit，降低被动升级风险。
+
+**PR Checks 的维度**：PR 页面上的 “Checks 89/102” 是 check-run / job 维度，不是 workflow 维度；被 `workflow_call` 调用的 14 个工作流在 Checks 里折叠在 `Precision tests (Ascend)` 一个顶层 workflow 下，作为 `<调用 job> / <被调用 job>` 的 job check 呈现，而不是 14 个独立 workflow run。以 `#9467` 为例的明细见 7.1 节。
+
+### 2.6 覆盖率推荐的实际效果与局限
+
+`path`（路径规则）回答的是“PR 改了哪些文件路径，因此触发哪些工作流”，只看改动文件，不关心改了第几行、也不关心工作流运行时实际执行了什么。`coverage`（覆盖率 map）回答的是“每天带覆盖率运行时，某个工作流实际执行过 `verl/` 下哪些文件的哪些行、哪些函数”。每日采集通过 `workflow_call` 无条件调用全部 14 个工作流，**不经过 `pr_paths.json`**，所以覆盖率 map 记录的文件集合与路径规则不是包含关系。
+
+**[已核实] 用 #9467 当时的完整基线 map 比对路径规则**
+
+基线 `51091411672/ascend-precision-map-1` 14 个工作流全为 complete。下表是每个工作流覆盖率 map 中的产品文件数，以及其中按自己的 `pr_paths.json` 规则不会被命中的文件数：
+
+| 工作流 | 覆盖率 map 中的产品文件数 | 按自身路径规则不会被命中的文件数 |
+| --- | ---: | ---: |
+| `e2e_ascend.yml` | 162 | 0 |
+| `e2e_ppo_trainer_veomni_vllm_ascend.yml` | 162 | 0 |
+| `model_ascend.yml` | 117 | 0 |
+| `npu_unit_tests.yml` | 136 | 0 |
+| `reward_model_sglang_ascend.yml` | 74 | 0 |
+| `reward_model_vllm_ascend.yml` | 119 | 0 |
+| `sgl_ascend.yml` | 104 | 1 |
+| `vllm_ascend.yml` | 121 | 1 |
+| `e2e_ppo_trainer_megatron_sglang_2_ascend.yml` | 129 | 2 |
+| `e2e_sft_llm_ascend.yml` | 129 | 2 |
+| `e2e_ppo_trainer_megatron_sglang_ascend.yml` | 137 | 2 |
+| `e2e_ppo_trainer_megatron_vllm_2_ascend.yml` | 134 | 3 |
+| `e2e_ppo_trainer_megatron_vllm_ascend.yml` | 131 | **102** |
+| `e2e_v1_separate_async_ascend.yml` | 126 | **75** |
+
+- 12 个工作流的路径规则含 `**/*.py` 或 `verl/**/*.py`，覆盖率 map 相对路径规则只多出 0 至 3 个被负向规则排除、但运行时被导入执行的通用文件，实际增量很小。
+- `e2e_ppo_trainer_megatron_vllm_ascend.yml` 的路径规则是一份窄清单，但运行时执行了 131 个产品文件，其中 102 个不在路径规则内，例如 `verl/protocol.py`（map 中覆盖 77 行，含 `DataProto.check_consistency`、`BatchData.concat` 等函数）、大量 `verl/utils/**`、`experimental/agent_loop/**`、`checkpoint_engine/**`。
+- `e2e_v1_separate_async_ascend.yml` 同理，126 个覆盖文件中有 75 个不在路径规则内（如 `verl/protocol.py` 覆盖 17 行、`experimental/agent_loop/**`、`reward_loop/**`、`utils/**`）。
+
+**[已核实] #9467 的实际路由结果**
+
+`#9467` 只改了 `verl/workers/kernel/linear_cross_entropy/triton/lce_asc.py`（+17/-3）。路由日志（run 51342328705，job 158616932192）为：
+
+```text
+ascend_workflow_selection={"base_sha":"fd999d4a...","head_sha":"957b85c8...","baseline_run":"51091411672","selector_outcome":"success","precision_test":[],"path_filters":[13 个工作流],"running":[13 个工作流]}
+```
+
+覆盖率 action 日志同时显示 `Loaded 14 test case mappings`、`Parsed 1 changed files`、`No test cases cover the changed code lines!`、`=== No Test Cases Recommended ===`。这次 `precision_test=[]`，只有路径规则命中了 13 个工作流（除 `e2e_ppo_trainer_megatron_vllm_ascend.yml` 外的全部 14 个）；如果只看覆盖率，这个 PR 的 NPU 测试会是 0 个。
+
+**[已核实] 抽查的路由记录**
+
+在调研可解析的 14 条完整路由记录里：路径规则命中全部 14 个工作流的有 6 条；没有出现“覆盖率推荐新增一个可路由的 `_ascend` 工作流，而路径规则没有命中”的案例；覆盖率推荐出的额外名字主要是 `docker-build-ascend-*`、`torchaudio_ascend.yml`、`nightly_ascend.yml`、`tpu_*`，都在 `pr_paths.json` 的 14 个 key 之外，被交集过滤掉；另有 2 条推荐为空。样本很小，不能当总体统计。
+
+**评价与设计意图**
+
+- 用户的直觉有一部分成立：对当前 12 个宽规则工作流，覆盖率推荐几乎不增加新工作流；且选择是 `path ∪ coverage`，覆盖率不能取消路径规则已命中的工作流，所以当前它**不是节省 A3 资源的机制**，反而额外增加两个路由 job。
+- 但“coverage 是 path 的子集、所以完全没有意义”不成立：覆盖率 map 记录的是执行过的代码行/函数，不是历史 PR 路径；两个窄规则工作流确实存在 75 至 102 个“运行过但 path 不会触发”的产品文件，覆盖率可以补这类漏。
+- 该设计是“路径规则保底 + 覆盖率补漏 + 取并集不删减”的保守方案：保证覆盖率产物过期、action 失败或 map 不完整时不会漏跑路径规则要求的测试，并让 PR 与每日覆盖率采集共用同一套可复用工作流、集中配置和审计。若目标是降低 A3 执行量，需要收紧 `pr_paths.json`（让覆盖率承担更多选择职责），或在基线完整时允许覆盖率否定部分 path 命中。
 
 ## 3. 工作流建档表
 
@@ -331,6 +426,17 @@
 - pre-commit 里的 `check-device-api-usage` 检查代码是否直接使用 `.cuda`、`cuda`、`nccl` 关键字，并维护一份允许名单（`.pre-commit-config.yaml:43-45`，`tests/special_sanity/check_device_api_usage.py:16-26`）。这个检查对所有贡献者一视同仁，目的是让代码走统一的设备接口。
 - pre-commit 里的 `check_uv_gpu_only` 只约束 NPU 专用脚本，规定它们不得调用 uv（见第 6 节）。
 
+
+### 7.1 PR Checks 的维度：workflow run、job 与 check-run
+
+以 `#9467` 的 head commit 为例（2026-12-23）：
+
+- GitHub Actions 的 **workflow run 共 28 个**。
+- `statusCheckRollup` 共 **102 条检查**：101 条 `CheckRun`（其中 100 条是 GitHub Actions 的 job check，1 条是 CodeRabbit 外部检查）加 1 条 `StatusContext`（`license/cla`）。
+- 结论分布：86 `SUCCESS`、2 `SKIPPED`、6 `FAILURE`、7 `CANCELLED`，加 CLA 的 1 条 `SUCCESS`，即 86 + 2 + 1 = 89，总计 102。因此页面上的 “Checks 89/102” 是 check-run / job 维度，不是 workflow 维度。
+- `precision-test-npu.yml` 这次运行（run 51342328705）共有 26 条 job check：`coverage_recommendation`、`recommend`，以及 13 个被选中工作流展开的 23 个内部 job 和 1 条被跳过的 wrapper job（`e2e_ppo_trainer_megatron_vllm_ascend`）。被调用工作流的 job 名格式为 `<调用 job> / <被调用 job>`，例如 `npu_unit_tests / npu_unit_tests`、`npu_unit_tests / npu_unit_tests_2_npu`、`model_ascend / model_rmpad_ascend`；被 `if` 跳过、没有展开的调用只显示一条 skipped check，例如 `e2e_ppo_trainer_megatron_vllm_ascend`（没有 `/` 后缀）。
+- 按这个 head SHA 查询 `npu_unit_tests.yml` 的 workflow runs 返回 0 条；PR Checks 里 NPU 侧只有一个顶层 workflow `Precision tests (Ascend)`，14 个 `_ascend` 工作流都折叠在它下面以 job 形式呈现。
+
 ## 8. 历史
 
 首个 Ascend 端到端测试是 `e2e_ascend.yml`，在 2025-03-04 加入（#465）。成对工作流的首次加入时间如下。“滞后”指 NPU 工作流比 GPU 对应工作流晚加入的天数。
@@ -392,6 +498,30 @@
 
 `coverage-collection-npu.yml` 自 2026-12-04 以来共运行 18 次，其中成功 11 次、失败 7 次。
 
+
+### 9.4 执行效率与刷量对比
+
+> 口径说明：GPU 数据来自 15 个工作流各自最近 1,000 条 PR 运行（多数覆盖 2026-12-03 至 12-22，个别从 11-23 或 12-08 起），加上奖励模型和 `cpu_unit_tests` 的补充数据；NPU 数据来自 2026-11-23 至 12-22 的 15 个工作流数据，部分因接口分页上限只覆盖到 12-05 或 12-15，按各自日期跨度折算。两侧失败运行都混杂大量 fork PR 未获批导致的 0-job `failure`，下表中“实际执行”和“执行成功率”按有 job 的抽样比例推算，属于 [推断]，不是精确统计。这里的“用例”按测试文件、工作流步骤和 workflow run 三层比较，没有逐条统计 pytest 测试函数数量。
+
+| 维度 | GPU（L20） | 昇腾 NPU（A3） |
+| --- | --- | --- |
+| CI 会运行的测试文件 | 110 | 85 |
+| 单元测试扫描文件 | 59 | 46 |
+| PR 测试工作流 | 16 个（13 对 + TorchTitan、VLM SFT、OPD）；另有 `cpu_unit_tests` 和只跑 lint 的 `e2e_ppo_trainer` | 14 个测试工作流（13 对 + `e2e_ascend`）；另有 `precision-test-npu.yml` 路由入口 |
+| 成功运行墙钟中位数 | 约 51 分钟（15 个工作流 1,740 条成功运行） | 约 33 分钟（15 个工作流 1,693 条成功运行） |
+| 单作业运行时长中位数 | 约 11 分钟（抽样；p90 约 28 分钟） | 约 20 分钟（抽样；p90 约 35 分钟） |
+| 作业超时 | 20 至 60 分钟 | 普通 60 至 160 分钟；覆盖率模式 150 至 350 分钟 |
+| 排队 | 弹性机；60 条成功运行抽样中，测试 job 创建到开始中位约 25 分钟、p90 约 148 分钟；`setup`/`cleanup` 基本即时 | 自托管 A3；56 条成功运行抽样中位约 11 分钟、p90 约 126 分钟；234 个失败运行 job 抽样中位 67 分钟、p90 1,082 分钟、最长 1,848 分钟 |
+| 已执行运行成功率 | 约 66%（90 条失败运行抽样中 10 条有 job，其余 0-job） | 约 54%（296 条失败运行抽样中 64 条有 job） |
+| PR 事件/天 | 约 780（16 个测试工作流）；含 CPU 单测和 lint 约 890 | 约 572（14 个测试工作流）；含路由入口约 614 |
+| 成功运行/天 | 约 94；含 CPU/lint 约 111 | 约 74；含路由入口约 80 |
+| 估计实际执行/天 | 约 144 | 约 139 |
+| 仅 13 对成对工作流 | 约 674 事件/天、79 成功/天、123 实际执行/天 | 约 529 事件/天、69 成功/天、127 实际执行/天 |
+
+- **用例广度**：GPU 覆盖的测试文件更多，单测扫描规模更大（见 `notes/tests.md`）。
+- **效率**：NPU 单次成功运行的墙钟中位数更短，但这是因为多数 NPU 工作流删减了步骤；NPU 单作业本身慢约 1.7 倍，超时上限也更高，排队长尾更严重。GPU 单作业更快，但弹性机排队波动大。
+- **量级**：只看 PR 阶段，两侧每天实际执行的运行次数接近（约 144 对 139）；GPU 成功运行数多约 27%，测试文件覆盖多约 29%。若把合入后与定时任务都算进来，GPU 每次 push 到 main 重跑同一批工作流（近一个月约 53 次/天，20.5% 被取消），NPU 则靠每日 3 次 nightly（每次 12 个 job）、每日覆盖率采集（调用 14 个工作流）和两个多机 nightly；总体负载差距不大，区别是 GPU 把负载放在每次 push，NPU 挪到了 PR 路由和夜间/覆盖率任务。
+
 ## 10. 差距清单
 
 按影响程度从高到低排列。
@@ -411,7 +541,7 @@
 | 11 | 低 | NPU 多机用例只在自身脚本变更时由 PR 触发，不验证一般的代码改动。 | `nightly_kimi_k3_multinode.yml:10-16` |
 
 - 第 2 项里的各个测试项，哪些是 NPU 实际不支持、哪些只是没有在 PR 里覆盖，仅凭工作流文件无法判断。见第 12 节。
-- 第 5 项的实际情况可能好于路径规则的表现，因为覆盖率推荐会补充工作流。这一点没有核实。
+- 覆盖率推荐对第 5 项这类路径规则缺口的补充效果见 2.6：用完整基线 map 比对，2 个窄规则工作流分别有 102/131 和 75/126 个已覆盖文件不在路径规则内；但抽查的 14 条路由记录里没有观察到覆盖率新增可路由工作流。
 
 ## 11. NPU 领先或两侧对等的方面
 
@@ -433,6 +563,6 @@
 2. 运行历史中失败运行的具体原因。抽查的几个运行用作业接口查询时返回 0 个作业，无法看到失败的步骤。
 3. 9.2 节的结果能否代表总体。样本是最近两周多内、恰好出现在抽样里的已合入 PR。
 4. `v0.x` 维护分支上的 PR 是否有 NPU 测试。路由文件只存在于 main 以及它之后切出的分支，没有逐个分支核对。
-5. `lb-actions/precision-test` 推荐结果的准确程度。
-6. 依赖固定方式的不同对测试结果有多少实际影响。
+5. 覆盖率推荐在更大样本上实际新增的工作流数量。本报告只核对了 14 条路由记录和一个完整基线 map，见 2.6。
+6. 依赖固定方式的不同对测试结果的影响程度。12 月带失败 NPU job 合入的 PR 中，镜像/依赖/工具链适配占失败 job 的 44.2%，但这是按日志归因，不是因果实验，见 [merge-governance.md 第 8 节](merge-governance.md#8-2026-年-12-月带失败-npu-job-合入的-pr-与失败原因)。
 7. FP8 rollout、Liger、TileLang 等在 NPU 上是否有等价实现。

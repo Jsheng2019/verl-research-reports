@@ -15,6 +15,7 @@
   - [2.2 单元测试扫描的规模](#22-单元测试扫描的规模)
   - [2.3 把所有 CI 入口合并后的覆盖](#23-把所有-ci-入口合并后的覆盖)
   - [2.4 各入口的 torchrun 步骤](#24-各入口的-torchrun-步骤)
+  - [2.5 典型 PR 上执行的任务](#25-典型-pr-上执行的任务)
 - [3. gpu_unit_tests.yml 与 npu_unit_tests.yml 逐项对比](#3-gpu_unit_testsyml-与-npu_unit_testsyml-逐项对比)
 - [4. 测试和源码中的 NPU 分支](#4-测试和源码中的-npu-分支)
   - [4.1 源码中的 NPU 分支](#41-源码中的-npu-分支)
@@ -171,6 +172,69 @@
 | `tests/utils/test_special_linear_cross_entropy_tp.py` | 8 卡（`gpu_unit_tests.yml:143`） | 无 |
 | `tests/special_distributed/test_fsdp2_model_cpu_offload.py` | 通过 `run_all.sh` 以 2 卡运行 | 单独以 16 卡运行（`npu_unit_tests.yml:162`） |
 | `tests/utils/veomni/test_special_export_unfused_experts.py` | 8 卡（`e2e_ppo_trainer_veomni_vllm.yml:154`） | 8 卡（`e2e_ppo_trainer_veomni_vllm_ascend.yml:141`） |
+
+
+### 2.5 典型 PR 上执行的任务
+
+PR 上实际执行的内容分三层：所有 PR 共用的轻量检查，GPU 侧按路径过滤触发的测试工作流，以及 NPU 侧由 `precision-test-npu.yml` 路由选中的 14 个 `_ascend` 工作流。
+
+**所有 PR 共用的检查**
+
+| 检查 | 内容 |
+| --- | --- |
+| `check-pr-title.yml` | PR 标题格式 |
+| `secrets_scan.yml` | 密钥扫描 |
+| `pre-commit.yml` | pre-commit，包括 `check-device-api-usage`（禁止直接写 `.cuda`/`nccl`）和 `check_uv_gpu_only`（NPU 脚本不得调用 uv） |
+| `sanity.yml` | 目录结构与基础 sanity |
+| `doc.yml` / `doc-review.yml` | 文档改动时构建 Sphinx 文档（含 Ascend 教程）、文档评审机器人 |
+| `type-coverage-check.yml` | 类型标注与文档字符串覆盖率 |
+| `cpu_unit_tests.yml` | 改 `.py` 等路径时运行 `tests/**/*_on_cpu.py`，约 164 个 CPU 测试文件 |
+
+纯文档改动一般只触发这些检查，不进入 GPU/NPU 硬件测试。
+
+**GPU 侧 PR 典型测试任务**
+
+一个常规修改 `verl/**/*.py`、`pyproject.toml` 或 `uv.lock` 的 PR，通常会触发下面大多数工作流；实际还受各工作流自身的路径排除规则影响。
+
+| 工作流 | 典型任务 |
+| --- | --- |
+| `gpu_unit_tests.yml` | `pytest -s -x` 全量扫描约 59 个单测文件；8 卡 `test_special_linear_cross_entropy_tp.py`；2 卡 `test_special_megatron_kl_loss_tp.py` |
+| `model.yml` | `test_transformer.py` 分别用 flash-attn 2.5.8 和最新版跑两次；FSDP/FSDP2 checkpoint（`test_fsdp_ckpt.py`）；`test_transformers_ulysses.py`；`tests/special_distributed/run_all.sh`；`test_engine.py` |
+| `vllm.yml` | `tests/experimental/agent_loop`；`test_vllm_abort.py`；`test_vllm_topk_support.py`；`test_bucketed_weight_transfer.py`；checkpoint engine 的 `test_special_server_adapter.py`；vLLM 的 5 个 CPU 测试、continuous token、prefix cache 版本化、rank-local bake |
+| `sgl.yml` | SGLang agent loop；`test_sglang_score_centering.py`；SGLang checkpoint engine 的 ServerAdapter |
+| `reward_model_vllm.yml` / `reward_model_sglang.yml` | 生成式和判别式奖励模型（`test_reward_model_genrm.py`、`test_reward_model_disrm.py`）；vLLM 侧还跑 agent reward loop standalone/colocate 和 `run_v1_colocate_async_disrm.sh` |
+| `e2e_ppo_trainer.yml` | 实际只跑 pre-commit lint，不是 GPU 训练测试 |
+| `e2e_ppo_trainer_megatron_vllm.yml` | 8 卡 Megatron + vLLM：DeepSeek-Coder-1.3B 的 preload/save/resume/LoRA；Qwen3-0.6B 的学习率调度、FP8 rollout、Megatron/FSDP 混合 |
+| `e2e_ppo_trainer_megatron_vllm_2.yml` | MoE 专家并行（Qwen3-30B-A3B，占位模型）；FSDP/FSDP2/GRPO/checkpoint 合并；Qwen2.5-0.5B 函数奖励；Qwen3.5-2B VLM GRPO/PPO、LoRA |
+| `e2e_ppo_trainer_megatron_sglang.yml` | Megatron + SGLang：DeepSeek-Coder-1.3B 三维并行、async + resume、profiling + GRPO；Qwen3-0.6B 的 offload、FP8 rollout |
+| `e2e_ppo_trainer_megatron_sglang_2.yml` | FSDP + SGLang 的 GRPO、checkpoint 保存；Qwen3.5-2B VLM，torch/triton 融合核变体 |
+| `e2e_ppo_trainer_veomni_vllm.yml` | VeOmni 后端：GSM8K PPO、GEO3K VLM；`test_special_export_unfused_experts.py` |
+| `e2e_sft_llm.yml` | 基础 SFT、SP=2、Liger 内核、LoRA、LoRA+resume；`test_sft_engine_all.sh` 的 TileLang 覆盖 |
+| `e2e_v1_separate_async.yml` | v1 trainer 的 FSDP2 和 Megatron 异步训练 |
+| GPU 专属工作流 | `e2e_ppo_trainer_torchtitan_vllm.yml`（TorchTitan）、`e2e_sft_vlm.yml`（VLM SFT）、`e2e_v1_separate_async_opd.yml`（多教师 OPD） |
+
+**NPU 侧 PR 典型测试任务**
+
+NPU PR 先在 `precision-test-npu.yml` 上运行 `coverage_recommendation` 和 `recommend` 两个路由 job，再调用被选中的 `_ascend` 工作流。下面的任务是各工作流自身包含的典型内容，具体子集由路径规则与覆盖率推荐决定。
+
+| 工作流 | 典型任务 |
+| --- | --- |
+| `npu_unit_tests.yml` | 16 卡 job 扫描 38 个单测文件，跑 16 卡 `test_fsdp2_model_cpu_offload.py`、`test_correctness_on_npu.py`；2 卡 job 跑另外 8 个文件，包括 `test_special_mstx_profile.py`、`test_special_megatron_kl_loss_tp.py`、linear cross entropy on_gpu、`test_bucketed_weight_transfer.py`、`test_batch_invariant_ops_on_npu.py` |
+| `model_ascend.yml` | 8 卡 FSDP/FSDP2 checkpoint、`test_transformers_ulysses.py`；2 卡 `test_transformer.py`、`test_model_forward_fused.py`、`run_all.sh 2`；4 卡 `run_all.sh 4`；8 卡 FSDP2 稳定性用例 |
+| `vllm_ascend.yml` | 16 卡：checkpoint engine ServerAdapter、agent loop；2 卡：agent loop 小规模用例、`test_vllm_abort.py`、`test_vllm_topk_support.py`、`test_bucketed_weight_transfer.py` |
+| `sgl_ascend.yml` | 多模态 agent loop（`test_multi_modal.py`）和其余 agent loop 用例（8 卡） |
+| `reward_model_vllm_ascend.yml` / `reward_model_sglang_ascend.yml` | 生成式/判别式奖励模型；vLLM 侧额外有 agent reward loop standalone |
+| `e2e_ascend.yml` | 16 卡：Qwen3-0.6B PPO；Qwen3-8B GRPO profiling；Qwen3-0.6B MindSpeed GRPO；Qwen3-30B MoE MindSpeed GRPO；VLM FSDP2；Qwen3.5-2B FSDP-Turbo |
+| `e2e_ppo_trainer_megatron_vllm_ascend.yml` | 16 卡 Qwen3.5-35B Megatron GRPO（运行前把 MindSpeed-Bridge 更新到 master 最新提交） |
+| `e2e_ppo_trainer_megatron_vllm_2_ascend.yml` | 16 卡 DDP+FSDP、FSDP2、GRPO、Qwen3.5-2B VLM；GRPO LoRA/VLM LoRA 步骤目前被注释掉 |
+| `e2e_ppo_trainer_megatron_sglang_ascend.yml` | DeepSeek-Coder-1.3B 三维并行、async + resume、profiling + GRPO；Qwen3-0.6B；两个作业在 09-29 至 12-13 曾因 `megatron.bridge`/Python 3.12 问题被 `if: ${{ false }}` 禁用，现已恢复 |
+| `e2e_ppo_trainer_megatron_sglang_2_ascend.yml` | FSDP + SGLang 的 GRPO、保存 checkpoint；Qwen3.5-2B VLM |
+| `e2e_ppo_trainer_veomni_vllm_ascend.yml` | 16 卡 VeOmni：GSM8K、GEO3K VLM、`test_special_export_unfused_experts.py` |
+| `e2e_sft_llm_ascend.yml` | 基础 SFT、SP=2、LoRA、LoRA + resume；`run_sft_engine.sh` 的六组引擎对照（fsdp、fsdp2、veomni、megatron，含 TP/PP/CP 配置） |
+| `e2e_v1_separate_async_ascend.yml` | FSDP2 和 Megatron 两条异步训练用例，均走 `run_v1_separate_async_ascend.sh` |
+
+- **共同点**：`gpu_unit_tests` / `npu_unit_tests` 是“全量扫描加少量多卡专项”，其余 e2e 是以小模型、1 至 2 个训练 step 做训练/rollout/保存/恢复/训练后端组合的冒烟回归。NPU 额外有 16 卡 Qwen3.5-35B、30B MoE、FSDP-Turbo 等大卡数场景。
+- **注意**：工作流被触发不等于实际执行。fork PR 未获维护者批准时，大量运行停在 `action_required`，或在 PR 关闭后变成 0-job `failure`，实际执行比例约 20% 至 25%（见 `notes/failures-npu.md` 第 7 节）。
 
 ## 3. `gpu_unit_tests.yml` 与 `npu_unit_tests.yml` 逐项对比
 
