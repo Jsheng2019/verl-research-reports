@@ -162,6 +162,7 @@ GPU 端到端工作流运行在 Volcengine 弹性机上的 8 卡 NVIDIA L20（`n
 - **NPU 支持表列出而 GPU 公开 CI 未运行的大模型**（文档声明）：Qwen3-235B-A22B（256K 上下文）、Qwen3.5-122B-A10B、DeepSeek-V3 671B、GLM-5.2 753B（`examples/ascend_extras/grpo_trainer/run_glm5_2_megatron.sh` 第 5 行要求 32 节点）。
 - **GPU 示例中出现而 NPU 支持表和 CI 都没有的模型**：gpt-oss-20b、MiniCPM-o-2.6、GLM-4.1V-9B-Thinking、Gemma、Seed-OSS-36B、Qwen3.5-397B-A17B、Qwen3-VL-32B、Qwen2.5-72B、DeepSeek-V4-Pro。这只是缺少 NPU 验证证据，不等于不支持（**推断**，因为示例脚本是通用脚本）。
 - **NPU CI 验证的真实权重模型**：Qwen3-8B、Qwen3-30B-A3B-Instruct-2507、Qwen3.5-35B-A3B、Qwen3-VL-8B-Instruct、Moonlight-16B-A3B；多机 nightly 使用的是裁剪或变体模型（`Kimi-K3-expert16-top8-100B`，93 层；GLM-5.2 Top16-experts，见 `nightly_kimi_k3_multinode.yml:29、35` 和 `nightly_ascend_glm52_top16_experts_multinode.yml:1`）。
+- **PR 阶段端到端用例覆盖的模型系列两侧持平**。按实际加载权重的模型统计，GPU 和 NPU 各覆盖 8 个系列。GPU 独有 Qwen2.5-VL，NPU 独有 Qwen3.5-MoE。GPU 除上面列出的模型外，还在 TRT-LLM 工作流和 checkpoint engine 测试里使用 Qwen3-8B、Qwen2.5-VL-7B 的真实权重。逐项清单见 [pr-pipeline.md](pr-pipeline.md) 4.6 节。
 
 ---
 

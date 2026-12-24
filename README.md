@@ -43,6 +43,10 @@
 | --- | --- |
 | PR 流水线：触发方式、成对工作流的逐项差异、路径规则 | [主报告 3.4 PR 流水线](verl-npu-gpu-gap-report.md#34-pr-流水线)；证据 [notes/pr-pipeline.md](notes/pr-pipeline.md) |
 | PR 测试用例差别、执行效率与实际刷量对比 | [主报告 3.4](verl-npu-gpu-gap-report.md#34-pr-流水线)、[notes/pr-pipeline.md 9.4](notes/pr-pipeline.md#94-执行效率与刷量对比)、[notes/tests.md 2.5](notes/tests.md#25-典型-pr-上执行的任务) |
+| PR 上每个工作流的作用和运行内容（共用的检查、13 对、单边独有） | [notes/pr-pipeline.md 4.3](notes/pr-pipeline.md#43-每个-pr-工作流的作用与运行内容) |
+| PR 阶段的用例数量：逐对工作流的测试函数和端到端执行项 | [notes/pr-pipeline.md 4.4](notes/pr-pipeline.md#44-用例数量)；摘要见 [主报告 3.4](verl-npu-gpu-gap-report.md#34-pr-流水线) |
+| 场景类型与基座模型的对应关系、基座模型系列覆盖 | [notes/pr-pipeline.md 4.5](notes/pr-pipeline.md#45-场景类型与基座模型的对应关系)、[4.6](notes/pr-pipeline.md#46-基座模型覆盖) |
+| 按实际效果分维度对比两侧的测试看护（汇总表和展开表） | [notes/pr-pipeline.md 4.7](notes/pr-pipeline.md#47-按实际效果的分维度对比)；摘要见 [主报告 3.4](verl-npu-gpu-gap-report.md#34-pr-流水线) |
 | PR 上典型执行哪些测试任务 | [notes/tests.md 2.5](notes/tests.md#25-典型-pr-上执行的任务) |
 | NPU 的 `precision-test-npu.yml` 怎么路由、覆盖率推荐怎么选工作流、与 `pr_paths.json` 是否重复 | [notes/pr-pipeline.md 2.5](notes/pr-pipeline.md#25-precision-test-npuyml-的执行细节与降级路径)、[2.6](notes/pr-pipeline.md#26-覆盖率推荐的实际效果与局限)、[补充报告 7](verl-guardianship-and-failures.md#7-每日覆盖率采集任务) |
 | PR Checks 里的 “89/102” 是 workflow 还是 job 维度、`workflow_call` 怎么显示 | [notes/pr-pipeline.md 7.1](notes/pr-pipeline.md#71-pr-checks-的维度workflow-runjob-与-check-run) |
@@ -92,7 +96,7 @@
 | [release-trend.md](notes/release-trend.md) | 发布节奏、release notes 逐版本统计、依赖版本表、镜像与发布流程 | 主报告 [3.1](verl-npu-gpu-gap-report.md#31-版本支持与依赖兼容矩阵)、[3.3](verl-npu-gpu-gap-report.md#33-发布管理)、[4](verl-npu-gpu-gap-report.md#4-历史趋势) |
 | [deps.md](notes/deps.md) | 依赖管理对照、按月提交数、dependabot 情况、为什么 NPU 依赖没有写进 requirements / pyproject | 主报告 [3.2](verl-npu-gpu-gap-report.md#32-依赖管理) |
 | [deps-examples.md](notes/deps-examples.md) | 依赖管理的具体实例、SGLang 升级的时间线、nightly 镜像的更新机制、镜像构建长期失败的原因、GPU 改动依赖文件时 NPU 侧的反应 | 主报告 [3.2](verl-npu-gpu-gap-report.md#32-依赖管理)；补充报告 [6.5](verl-guardianship-and-failures.md#65-镜像构建)、[8](verl-guardianship-and-failures.md#8-gpu-侧改动依赖文件时npu-侧能否提前发现) |
-| [pr-pipeline.md](notes/pr-pipeline.md) | 62 个工作流的建档表、成对工作流的逐项差异、PR 路由与覆盖率推荐的实际效果、PR Checks 维度、执行效率与刷量对比 | 主报告 [3.4](verl-npu-gpu-gap-report.md#34-pr-流水线) |
+| [pr-pipeline.md](notes/pr-pipeline.md) | 62 个工作流的建档表、成对工作流的逐项差异、每个 PR 工作流的作用、用例数量、场景类型与基座模型的对应关系、按实际效果的分维度对比、PR 路由与覆盖率推荐的实际效果、PR Checks 维度、执行效率与刷量对比 | 主报告 [3.4](verl-npu-gpu-gap-report.md#34-pr-流水线) |
 | [nightly.md](notes/nightly.md) | 定时工作流的运行历史、job 级失败位置、回归判定机制、每日覆盖率采集任务、GPU 合入后测试与 NPU 对应工作流的对照 | 主报告 [3.5](verl-npu-gpu-gap-report.md#35-nightly-流水线与稳定性)；补充报告 [5.2](verl-guardianship-and-failures.md#52-npu-定时任务)、[7](verl-guardianship-and-failures.md#7-每日覆盖率采集任务) |
 | [tests.md](notes/tests.md) | 测试文件清单、各 CI 入口的测试集合、典型 PR 上执行的任务、NPU 分支统计 | 主报告 [3.6](verl-npu-gpu-gap-report.md#36-测试覆盖范围) |
 | [models.md](notes/models.md) | 后端、引擎、算法、模型和功能的逐项对照，平台抽象层对比 | 主报告 [3.7](verl-npu-gpu-gap-report.md#37-模型算法后端与功能支持) |
@@ -104,7 +108,7 @@
 
 ## 说明
 
-- 结论来自对仓库、提交历史和 GitHub 运行记录的只读分析，没有在真实硬件上运行测试。数据截至 2026-12-22，PR 路由运行的统计和 12 月带失败 NPU job 和 GPU job 合入 PR 的分类到 2026-12-23 至 12-24；镜像构建、recipe 实际覆盖、覆盖率推荐效果等部分在 2026-12-23 至 12-24 补充核实；verl-recipe 的逐个说明基于该仓库 2026-12-17 的提交 `fa64d1c`。
+- 结论来自对仓库、提交历史和 GitHub 运行记录的只读分析，没有在真实硬件上运行测试。数据截至 2026-12-22，PR 路由运行的统计和 12 月带失败 NPU job 和 GPU job 合入 PR 的分类到 2026-12-23 至 12-24；PR 阶段各工作流的作用、用例数量和模型覆盖统计到 2026-12-24；镜像构建、recipe 实际覆盖、覆盖率推荐效果等部分在 2026-12-23 至 12-24 补充核实；verl-recipe 的逐个说明基于该仓库 2026-12-17 的提交 `fa64d1c`。
 - 两份报告的快照不同：主报告基于 main 分支提交 `45a81b6e`（v0.10.0）；补充报告基于 main 分支提交 `4323e8ec`，统计窗口是 2026-11-23 至 2026-12-22。
 - 证据标注：主报告用〔推断〕〔未能核实〕，含义见主报告第 2 章；补充报告和笔记用 ✓/△/✗ 以及 [已核实] / [推断] / [未能核实]。
 - 笔记中的 `repos/`、`data/`、`scripts/` 指向调研时使用的本地目录（上游仓库的克隆、原始数据、统计脚本），这些内容没有收录。
