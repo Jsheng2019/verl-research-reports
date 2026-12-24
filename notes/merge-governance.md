@@ -2,7 +2,7 @@
 
 > 对应报告：主报告 [3.10 PR 合入把关](../verl-npu-gpu-gap-report.md#310-pr-合入把关)、[3.11 社区维护活跃度](../verl-npu-gpu-gap-report.md#311-社区维护活跃度)
 
-调研日期：2026-12-22（第 8 节与附录 B 的数据截至 2026-12-23）。范围：只看 `verl-project/verl`。第 1 至 7 节的数字可以用 `scripts/merge-governance/` 下的脚本从 `data/merge-governance/` 中的数据重新算出；第 8 节的 12 月失败 job 明细来自 GitHub Actions 的 PR 检查结果和工作流日志。
+调研日期：2026-12-22（第 8、9 节与附录 B、C 的数据截至 2026-12-23）。范围：只看 `verl-project/verl`。第 1 至 7 节的数字可以用 `scripts/merge-governance/` 下的脚本从 `data/merge-governance/` 中的数据重新算出；第 8、9 节的 12 月失败 job 明细来自 GitHub Actions 的 PR 检查结果和工作流日志。
 
 ## 目录
 
@@ -33,12 +33,20 @@
   - [8.4 合入治理数据](#84-合入治理数据)
   - [8.5 时间线索](#85-时间线索)
   - [8.6 回答：是否都是依赖或镜像适配问题](#86-回答是否都是依赖或镜像适配问题)
-- [9. 结论](#9-结论)
+- [9. 2026 年 12 月带失败 GPU job 合入的 PR 与失败原因](#9-2026-年-12-月带失败-gpu-job-合入的-pr-与失败原因)
+  - [9.1 口径与范围](#91-口径与范围)
+  - [9.2 失败原因分类（53 个 job）](#92-失败原因分类53-个-job)
+  - [9.3 按 PR 归责](#93-按-pr-归责)
+  - [9.4 合入治理数据](#94-合入治理数据)
+  - [9.5 时间线索](#95-时间线索)
+  - [9.6 与 NPU 侧的对比](#96-与-npu-侧的对比)
+- [10. 结论](#10-结论)
   - [已核实](#已核实)
   - [推断](#推断)
   - [未能核实](#未能核实)
 - [附录 A：合入时带失败或超时检查的 NPU 相关 PR（206 个）](#附录-a合入时带失败或超时检查的-npu-相关-pr206-个)
 - [附录 B：2026 年 12 月带失败 NPU job 合入的 35 个 PR](#附录-b2026-年-12-月带失败-npu-job-合入的-35-个-pr)
+- [附录 C：2026 年 12 月带失败 GPU job 合入的 26 个 PR](#附录-c2026-年-12-月带失败-gpu-job-合入的-26-个-pr)
 
 ## 1. 口径与方法
 
@@ -300,7 +308,7 @@ NPU 为主组的个人邮箱以 qq.com（109 个）、hotmail.com（86 个）、
 | B. 主线回归 / 主线已有用例 / 测试 mock 缺陷 | `#8203` 新增 `KVBatchMeta` 导入破坏既有测试 mock（自身） | 1 | 1 | `rollout_skip.py` 新增 `from transfer_queue import KVBatchMeta`；已有测试 `tests/utils/test_utils_skip.py` 把 `sys.modules["transfer_queue"]` 替换成只有 `kv_batch_get`/`kv_batch_put` 的 `SimpleNamespace`，于是 `ImportError: cannot import name 'KVBatchMeta'`。`#8203` 的 `gpu_unit_tests` 同样失败，说明不是 NPU 镜像缺包。示例：[#8203 job 144235103177](https://github.com/verl-project/verl/actions/runs/47101190356/job/144235103177) |
 | B. 主线回归 / 主线已有用例 / 测试 mock 缺陷 | 上述 `KVBatchMeta` 问题被 `#8963` 继承 | 1 | 1 | `#8963` 合入较晚，合并基线已带上 `#8203` 的改动 |
 | C. CI 基础设施 / 测试环境 / 资源 | 2-NPU runner 的 `npu-smi` 退出码 215 | 9 | 9 | `#8940、#9042、#9140、#9172、#9195、#9196、#9197、#9229、#9237`：pytest collection 时执行 `is_support_ipc()` → `get_npu_versions()` → `npu-smi info -t board -i 1`，但 K8s 给 2-NPU runner 分配的是非 0 board（例如 job 151448036184 只有 board 7），命令返回 215。由 `#9156` 拆分 2-NPU 测试后暴露，`#9254`（12-17，“discover a visible Ascend board for IPC version checks”）修复。示例：[#8940 job 149301687000](https://github.com/verl-project/verl/actions/runs/48588263553/job/149301687000) |
-| C. CI 基础设施 / 测试环境 / 资源 | 分布式端口冲突 `EADDRINUSE` | 10 | 8 | `#8201`×1、`#9009`×2、`#9078`×1、`#9082`×1、`#9326`×2、`#9338`×1、`#9390`×1、`#9403`×1：报错为 `DistNetworkError ... EADDRINUSE` 或 `OSError: [Errno 98] Address already in use`，端口各不相同。示例：[#8201 job 158253666495](https://github.com/verl-project/verl/actions/runs/51130201742/job/158253666495) |
+| C. CI 基础设施 / 测试环境 / 资源 | 分布式端口冲突 `EADDRINUSE` | 10 | 8 | `#8201`×1、`#9009`×2、`#9078`×1、`#9082`×1、`#9326`×2、`#9338`×1、`#9390`×1、`#9403`×1：报错为 `DistNetworkError ... EADDRINUSE` 或 `OSError: [Errno 98] Address already in use`，端口各不相同。GPU 侧也有同类报错，端口选取机制见 9.2 节。示例：[#8201 job 158253666495](https://github.com/verl-project/verl/actions/runs/51130201742/job/158253666495) |
 | C. CI 基础设施 / 测试环境 / 资源 | K8s runner `execCpToPod` 拷贝失败 | 3 | 3 | `#8963`、`#9196`、`#9391`：`execCpToPod: listing verification did not converge for /__w/_temp after 15 attempts; the pod-side copy is incomplete or torn`。示例：[#8963 job 144363539127](https://github.com/verl-project/verl/actions/runs/47120917683/job/144363539127) |
 | C. CI 基础设施 / 测试环境 / 资源 | host OOM 207001 | 2 | 1 | `#9419`：`e2e_ppo_trainer_fsdp_sglang_ascend` 在 `compute_ref_log_prob` 报 `aclrtMallocHostWithCfg, error code is 207001`；`e2e_ppo_trainer_megatron-deepseek_ascend` 在 SGLang prefill 分配 host 内存报同类错误（同时有 HCCL 65536 端口占用；后续 `CIMultiDictProxy` 不可 pickle 是 Ray 上报 aiohttp 异常时的次生错误）。示例：[#9419 job 158322478853](https://github.com/verl-project/verl/actions/runs/50973593227/job/158322478853) |
 | C. CI 基础设施 / 测试环境 / 资源 | gloo 通信超时 | 1 | 1 | `#9082` 的 `reward_model_vllm_ascend`：`Timed out waiting 1800000ms for send operation to complete`。示例：[#9082 job 147145329886](https://github.com/verl-project/verl/actions/runs/47965688762/job/147145329886) |
@@ -369,7 +377,104 @@ NPU 为主组的个人邮箱以 qq.com（109 个）、hotmail.com（86 个）、
 - **其余 48 个 job（55.8%）不是镜像依赖问题**：包括主线融合内核回归（20）、测试 mock 缺陷（2）、2-NPU runner 的 `npu-smi` 测试框架问题（9）、端口冲突（10）、K8s runner 拷贝失败（3）、host OOM（2）、gloo 超时（1）、vLLM fork NPU 初始化错误（1）。
 - 从开发者视角看，**33/35 的失败不是当前 PR 自身代码问题**；但其中只有约 15 个 PR（严格 12 个）能明确归到“依赖/镜像适配”，其余要么是 NPU 镜像自身兼容/打包缺陷，要么是主线回归、测试框架或基础设施问题。
 
-## 9. 结论
+## 9. 2026 年 12 月带失败 GPU job 合入的 PR 与失败原因
+
+本节与第 8 节使用同一批 PR 和同一种“强制合入”的口径，对象换成 GPU job，用来与 NPU 侧对照。
+
+### 9.1 口径与范围
+
+- **时间范围**：与第 8 节相同，2026-12-01 至 2026-12-23 合入 `main` 的 129 个 PR。
+- **GPU job 的范围**：19 个 GPU 工作流下的全部 job，包括各工作流的 `setup` 和 `cleanup`。其中 18 个在 NVIDIA GPU 上运行，1 个是 AMD MI300 上的 ROCm 工作流 `e2e_ppo_trainer_megatron_vllm_rocm`。TPU 工作流、`cpu_unit_tests` 和 sanity、pre-commit、PR 标题、类型覆盖等通用检查不计入。
+- **结果**：**26 个 PR** 带有失败的 GPU job，共 **53 个失败 job 实例**。另有 **6 个被取消的 GPU job**，分布在 `#8617、#9122、#9237、#9326、#9419`，没有计入失败。
+- **总量**：129 个 PR 的最终提交上共有 2,353 个 GPU job。其中测试类 job 1,145 个，失败 39 个（3.4%）；`setup`、`cleanup` 类 job 1,208 个，失败 14 个（1.2%）。
+- **运行环境**：GPU 测试 job 运行在标签为 `uv_cu130_dev5` 的自托管 runner 上，日志里的镜像是 `verl-ci-cn-beijing.cr.volces.com/verlai/verl:uv.cu130.dev5`；`setup`、`cleanup` 运行在 GitHub 托管的 `ubuntu-latest` 上；ROCm job 运行在标签为 `rocm-mi300` 的 runner 上。
+- **核对方式**：53 个失败 job 中有 51 个下载了工作流日志并逐条查看；另外 2 个没有步骤记录和日志，按检查结果的标注归类。归因只依据日志和提交记录，没有向 PR 作者核实。本节的时间均为 UTC。
+
+### 9.2 失败原因分类（53 个 job）
+
+每个 job 按直接导致失败的原因归入一个子类，子类互不重叠。
+
+| 大类 | 子类 | 失败 job | 涉及 PR | 根因与日志证据 |
+| --- | --- | ---: | ---: | --- |
+| A. CI 基础设施 | runner 管理网关连接超时 | 14 | 12 | `setup`、`cleanup` job 在 `volcengine/vemlp-github-runner@v1` 中请求火山引擎的网关创建或删除 runner，报 `curl: (28) Failed to connect to ...apigateway-cn-beijing.volceapi.com port 443 after 133272 ms: Could not connect to server`，退出码 28。5 个是 `setup`，后面的测试没有执行；9 个是 `cleanup`，测试 job 已经结束。分布在 9 天里，最多的一天有 3 个。`#8201、#8867、#8899`×2、`#8940`×2、`#8944、#8947、#9078、#9106、#9153、#9254、#9419、#9467`。示例：[#8201 job 158271284627](https://github.com/verl-project/verl/actions/runs/51130201470/job/158271284627) |
+| A. CI 基础设施 | 训练通过后收尾命令 `ray stop --force` 崩溃 | 8 | 8 | 日志中的训练进度已经到 100%，步骤末尾的 `$UV_RUN ray stop --force`（例如 `e2e_ppo_trainer_megatron_sglang.yml` 第 148 行）没有 `\|\| true` 保护。Ray 自带的 psutil 在等待进程退出时调用 `os.pidfd_open`，报 `OSError: [Errno 22] Invalid argument`，步骤以退出码 1 结束。6 个在 `e2e_ppo_trainer_megatron-deepseek`，2 个在 `e2e_ppo_trainer_megatron-moe-expert-parallel`；从 11-26 的运行到 12-23 都出现过。`#8721、#8940、#8978、#9089、#9110、#9338、#9390、#9419`。示例：[#9419 job 158322143049](https://github.com/verl-project/verl/actions/runs/50973593074/job/158322143049) |
+| A. CI 基础设施 | runner 与 GitHub 失去连接 | 2 | 2 | `#9110` 的 `e2e_ppo_trainer_megatron-qwen3`、`#9153` 的 `gpu_unit_tests`：没有步骤记录和日志，检查结果只有一条标注 “The self-hosted runner lost communication with the server.” |
+| B. verl 自身测试与代码的不稳定 | 取到的空闲端口被占用 | 8 | 6 | `torch.distributed.DistNetworkError: The server socket has failed to listen ... EADDRINUSE`，端口是运行时取得的随机端口（33255 到 53709）。`verl/utils/distributed/net_utils.py` 的 `get_free_port` 取到端口后先关闭 socket，再把端口号交给 NCCL 或 TCPStore 去绑定，两步之间端口可能被其他连接占用。该函数在 `#8978`（12-03）增加了保留 socket 的参数，但 16 处调用里只有 5 处使用。8 个失败 job 中有 6 个发生在 checkpoint engine worker 初始化时。`#8203`×2、`#9036、#9237、#9254`×2、`#9419、#9467`。示例：[#9419 job 158322151499](https://github.com/verl-project/verl/actions/runs/50973593083/job/158322151499) |
+| B. verl 自身测试与代码的不稳定 | 多模态工具调用测试的轮数不符 | 5 | 5 | `tests/experimental/agent_loop/test_multi_modal.py::test_multimodal_tool_agent` 报 `AssertionError: Expected 4 turns but got 2`。`#9390`（12-21）的提交说明给出两个原因：该测试在默认的采样温度 1.0 下运行，却要求每个样本都恰好 4 轮；测试模型换成 `Qwen3.5-2B` 后，测试仍使用旧版 Qwen2.5-VL 的工具模板。`#9390` 修正后，样本中 12-21 之后的 `sgl`、`vllm` 主测试 job 没有再出现这一失败。`#8203、#8867、#9197、#9243、#9254`。示例：[#9197 job 150310299207](https://github.com/verl-project/verl/actions/runs/48877514111/job/150310299207) |
+| B. verl 自身测试与代码的不稳定 | vLLM logprob 数值比较超出容差 | 2 | 2 | `tests/workers/rollout/rollout_vllm/test_vllm_topk_support.py::test_sampled_and_prompt_logprobs_from_flat_rows_match_dict_rows` 把两次独立生成的 logprob 逐元素比较（容差 0.01），32 个元素中有 1 个不一致，最大相差 0.056。它出现在互不相关的 `#9326`、`#9467` 上，两次的数值完全相同；同一时段其他 PR 的 `vllm` job 通过。示例：[#9467 job 158616709829](https://github.com/verl-project/verl/actions/runs/51342328697/job/158616709829) |
+| B. verl 自身测试与代码的不稳定 | 基础工具调用测试的轮数不符 | 2 | 2 | `tests/experimental/agent_loop/test_basic_agent_loop.py::test_tool_agent` 期望 4 轮，`#8944`（`vllm`）得到 6 轮，`#8947`（`sgl`）得到 2 轮。问题与上一类多模态测试相同；`#9390` 没有修改这个测试。示例：[#8944 job 142476683635](https://github.com/verl-project/verl/actions/runs/46599421359/job/142476683635) |
+| B. verl 自身测试与代码的不稳定 | checkpoint engine 测试的时序断言 | 1 | 1 | `#9326` 的 `sgl_checkpoint_engine`：`tests/checkpoint_engine/test_special_server_adapter.py::test_server_adapter` 断言 `max_global_steps > 3`，即生成过程中至少发生过一次权重更新。该测试先发起 16 个生成请求，等待 2 秒后才更新权重；生成在第一次更新之前就结束时，`max_global_steps` 仍为 3。示例：[#9326 job 154235064116](https://github.com/verl-project/verl/actions/runs/50010543213/job/154235064116) |
+| C. PR 自身改动 | `#9229` 升级 vLLM 和 Transformers 后图片占位符丢失 | 5 | 1 | `sgl`、`vllm`、`e2e_ppo_trainer_veomni_vllm` 和两个 `e2e_ppo_trainer_fsdp-qwen3_5-2b`（SGLang、vLLM 各 1 个）共 5 个 job 报 `ValueError: The total number of <\|image_pad\|> tokens in the prompts should be the same as the number of images passed. Found total 0 <\|image_pad\|> tokens and 1 images.`。`#9326` 的提交说明写明它修复的是 `#9229` 之后上游 CI 的这个报错：agent loop 解码时设置了 `skip_special_tokens=True`，把图片占位符一并去掉了。示例：[#9229 job 154099058938](https://github.com/verl-project/verl/actions/runs/49988231171/job/154099058938) |
+| D. 主线其他 PR 的回归 | `#8203` 的 `KVBatchMeta` 问题被 `#8963` 继承 | 1 | 1 | 与 8.2 节中的 `KVBatchMeta` 问题是同一个。`#8963` 的 `gpu_unit_tests` 在 `#8203` 合入 34 分钟后启动，`tests/utils/test_utils_skip.py::test_cached_trajectories_remapped_and_injected[1]` 报 `ImportError: cannot import name 'KVBatchMeta'`。示例：[#8963 job 144313785683](https://github.com/verl-project/verl/actions/runs/47120917609/job/144313785683) |
+| D. 主线其他 PR 的回归 | `#8721` 合入前没有重跑的旧结果 | 3 | 1 | 这 3 个 job 运行于 11-26，`#8721` 在 12-01 合入时，最终提交上仍是这次的结果。`model_rmpad`：`trl` 导入 `BucketNotFoundError` 失败，是 `trl` 与 `huggingface_hub` 版本不匹配。`e2e_ppo_trainer_fsdp-qwen3_5-2b`：Triton 报 `Unsupported function referenced: <function next_power_of_2 ...>`。`gpu_unit_tests`：`test_triton_topk_on_gpu.py::test_topk_backward_methods[_Total_Fuse_MN]` 报共享内存超出硬件上限。后两项涉及的代码和测试由当天合入的 `#8851` 引入。11-30 起其他 PR 的这 3 个 job 通过。示例：[#8721 job 139977152230](https://github.com/verl-project/verl/actions/runs/45768268460/job/139977152230) |
+| E. 原因未定位 | ROCm 训练卡住后集合通信超时 | 2 | 2 | `#8203`、`#9419` 的 `e2e_ppo_trainer_megatron-moe-expert-parallel_rocm`（8 张 MI300，Qwen3-30B-A3B）：训练进度停在 0%，`compute_log_prob` 阶段之后不再有输出，30 分钟后报 `ProcessGroupNCCL ... collective operation timeout`，进程中止。日志中同时有 vLLM 的报错 `Failed to import Triton kernels ... cannot import name 'is_hip_gfx1250' from 'triton.language.target_info'`，它是否为根因没有确认。同一个 job 在其他 37 个 PR 上通过。示例：[#9419 job 158322021588](https://github.com/verl-project/verl/actions/runs/50973593239/job/158322021588) |
+
+大类汇总：
+
+| 大类 | 失败 job | 占比 | 涉及 PR |
+| --- | ---: | ---: | ---: |
+| A. CI 基础设施 | 24 | 45.3% | 18 |
+| B. verl 自身测试与代码的不稳定 | 18 | 34.0% | 12 |
+| C. PR 自身改动 | 5 | 9.4% | 1 |
+| D. 主线其他 PR 的回归 | 4 | 7.5% | 2 |
+| E. 原因未定位 | 2 | 3.8% | 2 |
+| 合计 | 53 | 100% | 26（去重） |
+
+按 job 名称看，失败最多的是 `sgl`（40 次运行中失败 6 次）、`vllm`（38 次中失败 6 次）、`gpu_unit_tests`（49 次中失败 5 次）和 `e2e_ppo_trainer_megatron-deepseek`（40 次中失败 5 次，全部是收尾命令出错）。
+
+### 9.3 按 PR 归责
+
+每个 PR 只计入最严重的一类。
+
+- **自身改动引入失败：1 个 PR。** `#9229` 升级 vLLM 和 Transformers，5 个 GPU job 因图片占位符丢失而失败。
+- **继承其他 PR 合入的主线回归：2 个 PR。** `#8963` 继承 `#8203` 的 `KVBatchMeta` 问题；`#8721` 的 3 个失败来自 11-26 当天主线的回归，合入前没有重跑。
+- **含原因未定位的 ROCm 卡死：2 个 PR。** `#8203`、`#9419`，它们同时还有端口、轮数或收尾命令方面的失败。
+- **只有测试不稳定类失败：10 个 PR。** `#8867、#8944、#8947、#9036、#9197、#9237、#9243、#9254、#9326、#9467`。
+- **只有 CI 基础设施类失败：11 个 PR。** `#8201、#8899、#8940、#8978、#9078、#9089、#9106、#9110、#9153、#9338、#9390`。这些 PR 的 GPU 测试步骤没有失败，出问题的是 runner 的创建、回收或连接，或者训练通过之后的收尾命令。
+
+因此 26 个 PR 中有 **25 个**的失败不是 PR 自身改动造成的。
+
+### 9.4 合入治理数据
+
+- 26 个 PR / 12 月已合入 main 的 129 个 PR = **20.2%**。
+- 53 个失败 GPU job；每个 PR 的失败 job 数：1 个的 12 个 PR，2 个的 7 个，3 个的 2 个，4 个的 4 个，5 个的 1 个（`#9229`）。
+- 分组：其余 12 个、NPU 为主 8 个、顺带触及 NPU 5 个、GPU 专属 1 个（`#9078`）。
+- 批准数：0 个批准的 PR 11 个，1 个批准的 15 个；作者本人合入 8 个。作为对照，全部 129 个 PR 中 0 个批准的 27 个、1 个批准的 100 个、2 个批准的 2 个，作者本人合入 19 个。
+- 合入者：`wuxibin89` 21 个、`wucong25` 5 个。
+- 失败与合入的先后：
+  - 12 个 PR 的全部失败 GPU job 在合入前已完成；
+  - 1 个 PR（`#9254`）有部分失败在合入前完成；
+  - 13 个 PR 在任一失败 GPU job 完成前就已合入，其中 9 个 PR 的全部失败 GPU job 在合入后才开始（`#8201、#8978、#9036、#9089、#9106、#9237、#9390、#9419、#9467`）。
+  - 即合入时已能看到至少一个失败 GPU job 的是 **13/26**。
+- 53 个失败 job 中，27 个在合入前完成，26 个在合入后完成，其中 20 个在合入后才启动。
+- 放大到全部 129 个 PR：2,353 个 GPU job 中有 669 个（28.4%）在合入后才启动；有 26 个 PR 至少含一个在合入后才启动的 GPU job。
+
+### 9.5 时间线索
+
+1. **11-26：`#8721` 的检查停留在当天的失败结果上。** `#8851` 在 11-26 合入，它在 `verl/utils/kernel/kernels.py` 中加入 `triton.next_power_of_2(TOPK)`，并新增测试文件 `tests/utils/kernel/test_triton_topk_on_gpu.py`。`#8721` 当天的运行因此出现 `next_power_of_2` 不被支持和共享内存超限两个失败，另一个 job 因 `trl` 与 `huggingface_hub` 版本不匹配而失败。11-30 起其他 PR 的这 3 个 job 都通过，`#8721` 在 12-01 合入时没有重跑。
+2. **12-01 至 12-17：agent loop 测试的轮数断言不稳定。** `test_basic_agent_loop.py::test_tool_agent` 在 12-01 和 12-04 各失败 1 次，`test_multi_modal.py::test_multimodal_tool_agent` 在 12-02、12-03、12-14、12-15、12-17 各失败 1 次。`#9390` 在 12-21 修正了后一个测试；此后到 12-23，样本中的 `sgl` 和 `vllm` 主测试 job 没有再因轮数断言失败。
+3. **12-03：`#8203` 的 `KVBatchMeta` 问题持续约半天。** `#8203` 在 13:44 合入，`#8963` 的 `gpu_unit_tests` 在 14:18 启动并失败。12-03 11:23 启动的 `#8991` 和 12-04 04:28 启动的 `#9009` 的同一 job 都通过。
+4. **12-17：`#9229` 引入的回归在合入后才显现。** `#9229` 在 06:31 合入，它的 5 个 GPU job 在 06:55 至 07:43 之间先后失败。`#9326` 在 11:16 合入，提交说明写明修复的是 `#9229` 之后上游 CI 的图片占位符报错。
+5. **整月都有：runner 管理网关连接超时和收尾命令崩溃。** 前者出现在 9 天里，共 14 个 job；后者从 11-26 的运行到 12-23 都有，共 8 个 job，工作流文件在 12-23 的主线上仍然没有给 `ray stop --force` 加保护。
+
+### 9.6 与 NPU 侧的对比
+
+| 项目 | NPU（第 8 节） | GPU（本节） |
+| --- | --- | --- |
+| 带失败 job 合入的 PR | 35 / 129（27.1%） | 26 / 129（20.2%） |
+| 失败 job | 86 | 53 |
+| 失败由 PR 自身改动引入 | 2 个 PR | 1 个 PR |
+| 继承其他 PR 的主线回归 | 3 个 PR | 2 个 PR |
+| 合入时已有至少一个失败 job 出结果 | 22 / 35 | 13 / 26 |
+| 失败 job 全部在合入后才开始的 PR | 8 | 9 |
+| 失败的主要成分 | 镜像、依赖、工具链适配 44.2%；CI 基础设施 30.2% | CI 基础设施 45.3%；测试与代码自身的不稳定 34.0% |
+
+- 两侧一共涉及 39 个 PR，其中 22 个同时带有失败的 NPU job 和 GPU job。只在 GPU 侧失败的是 `#8944、#9153、#9243、#9254`。
+- NPU 侧的失败以依赖和镜像适配为主，GPU 侧没有这一类。GPU 侧近一半的失败发生在 runner 的创建、回收和收尾命令上，另有三分之一来自测试自身的端口竞争、轮数断言和数值容差。
+- 两侧的检查都不是合入的必要条件。GPU 侧有 13 个 PR 在失败出结果前合入，其中 9 个的失败 job 在合入后才开始；唯一由 PR 自身改动引入的回归（`#9229`）也是在测试出结果之前合入的。
+- `EADDRINUSE` 在两侧都出现，NPU 侧 10 个 job，GPU 侧 8 个 job。
+
+## 10. 结论
 
 ### 已核实
 
@@ -382,11 +487,13 @@ NPU 为主组的个人邮箱以 qq.com（109 个）、hotmail.com（86 个）、
 7. NPU 相关 PR 占 main 上合入 PR 的比例从 2025 年 3 月的 2.2% 上升到 2026 年 12 月的 50.8%。
 8. NPU 相关 issue 的关闭率是 64.8%，低于非 NPU 相关 issue 的 76.4%；但关闭得更快（15 天对 217 天），并且更常被标记为已完成（75.4% 对 51.1%）。
 9. 2026-12-01 至 12-23 合入 main 的 129 个 PR 中，35 个（27.1%）在最终提交上带有失败的 NPU job，共 86 个失败 job 实例；其中 22 个 PR 合入时至少已有一个失败 NPU job 可见。86 个失败 job 中，NPU 镜像/依赖/工具链适配 38 个（44.2%）、主线回归/已有用例/测试 mock 缺陷 22 个（25.6%）、CI 基础设施/环境 26 个（30.2%）；只有 2 个 PR（`#8203`、`#9106`）的失败由自身改动直接引入，3 个 PR 继承其他 PR 的主线回归，30 个 PR 为纯外部原因。
+10. 同期 129 个 PR 中，26 个（20.2%）在最终提交上带有失败的 GPU job，共 53 个失败 job 实例，其中 13 个 PR 合入时至少已有一个失败 GPU job 可见。53 个失败 job 中，CI 基础设施 24 个（45.3%）、verl 自身测试与代码的不稳定 18 个（34.0%）、PR 自身改动 5 个（9.4%）、主线其他 PR 的回归 4 个（7.5%）、原因未定位 2 个（3.8%）。26 个 PR 中只有 1 个（`#9229`）的失败由自身改动引入，2 个继承其他 PR 的主线回归，2 个含未定位的 ROCm 卡死，其余 21 个的失败只来自 CI 基础设施或测试自身的不稳定。
 
 ### 推断
 
 1. 对非 NPU 专属的 PR，NPU 专属检查没有起到合入门禁的作用，因为这些 PR 中带 NPU 检查失败合入的比例在 2026 年各月都在 71% 到 100% 之间。
 2. 被标记的 NPU 为主 PR 的合入决定是由少数几位既批准又执行合入的维护者做出的，多数情况下他们合入时能看到失败。
+3. GPU 检查的结果通常晚于合入：129 个 PR 的 2,353 个 GPU job 中有 669 个（28.4%）在合入后才启动，合入一般不等 GPU job 出结果。
 
 ### 未能核实
 
@@ -395,6 +502,8 @@ NPU 为主组的个人邮箱以 qq.com（109 个）、hotmail.com（86 个）、
 3. 非 NPU 专属 PR 上的 NPU 检查失败，来自 PR 自身的改动还是 CI 环境。
 4. 2026-01-28 之前合入的 PR 的检查状态。
 5. 作者的机构归属，只能看到提交邮箱的域名。
+6. 12 月 2 个 ROCm job 卡住的原因，以及 vLLM logprob 比较在什么条件下会超出容差。
+7. 12 月 GPU 失败的归因只依据日志和提交记录，没有向 PR 作者核实。
 
 ## 附录 A：合入时带失败或超时检查的 NPU 相关 PR（206 个）
 
@@ -650,3 +759,36 @@ NPU 为主组的个人邮箱以 qq.com（109 个）、hotmail.com（86 个）、
 | [#9403](https://github.com/verl-project/verl/pull/9403) | 12-21 | NPU 为主 / 0（本人）/ wuxibin89 | 1 | 端口×1（`vllm_ascend`） | 外部 |
 | [#9419](https://github.com/verl-project/verl/pull/9419) | 12-23 | 其余 / 1 / wuxibin89 | 8 | 新镜像：softcap×3、507035×2、pydantic×1；OOM×2 | 外部（新镜像 + 资源） |
 | [#9467](https://github.com/verl-project/verl/pull/9467) | 12-23 | NPU 为主 / 0（本人）/ wuxibin89 | 1 | 507035×1（`v1_separate_async`） | 外部（新镜像） |
+
+## 附录 C：2026 年 12 月带失败 GPU job 合入的 26 个 PR
+
+> 简写：`控制面`=runner 管理网关连接超时（`setup`、`cleanup` job）；`ray stop`=训练通过后收尾命令崩溃；`失联`=runner 与 GitHub 失去连接；`端口`=EADDRINUSE；`多模态轮数`=`test_multimodal_tool_agent`；`工具轮数`=`test_tool_agent`；`logprob`=`test_vllm_topk_support.py`；`时序`=`test_server_adapter`；`过期检查`=#8721 在 11-26 的旧结果。最后一列是合入前已经出结果的失败 job 数。
+
+| PR | 合入日（UTC） | 分组 / 批准 / 合入人 | 失败 job | 根因构成 | 责任 | 合入前已完成 |
+| --- | --- | --- | ---: | --- | --- | ---: |
+| [#8721](https://github.com/verl-project/verl/pull/8721) | 12-01 | 其余 / 1 / wuxibin89 | 4 | 过期检查×3：`model_rmpad`（`BucketNotFoundError`）、`fsdp-qwen3_5-2b`（`next_power_of_2`）、`gpu_unit_tests`（共享内存）；ray stop×1（`megatron-deepseek`） | 继承 + 基础设施 | 4 |
+| [#8944](https://github.com/verl-project/verl/pull/8944) | 12-01 | 顺带触及 NPU / 0（本人） / wuxibin89 | 2 | 控制面×1（`vllm/cleanup`）；工具轮数×1（`vllm`） | 不稳定 | 2 |
+| [#8867](https://github.com/verl-project/verl/pull/8867) | 12-02 | 顺带触及 NPU / 1 / wucong25 | 2 | 多模态轮数×1（`sgl`）；控制面×1（`gpu_unit_tests/cleanup`） | 不稳定 | 2 |
+| [#8978](https://github.com/verl-project/verl/pull/8978) | 12-03 | 顺带触及 NPU / 0（本人） / wuxibin89 | 1 | ray stop×1（`e2e_ppo_trainer_megatron-deepseek`） | 基础设施 | 0 |
+| [#8203](https://github.com/verl-project/verl/pull/8203) | 12-03 | 其余 / 0 / wuxibin89 | 4 | 端口×2（`gpu_unit_tests`、`sgl_checkpoint_engine`）；多模态轮数×1（`sgl`）；ROCm×1（`e2e_ppo_trainer_megatron-moe-expert-parallel_rocm`） | 不稳定 + 未定位 | 4 |
+| [#8963](https://github.com/verl-project/verl/pull/8963) | 12-03 | NPU 为主 / 1 / wuxibin89 | 1 | KVBatchMeta×1（`gpu_unit_tests`） | 继承（`#8203`） | 1 |
+| [#9036](https://github.com/verl-project/verl/pull/9036) | 12-04 | 顺带触及 NPU / 0（本人） / wuxibin89 | 1 | 端口×1（`sgl`） | 不稳定 | 0 |
+| [#8947](https://github.com/verl-project/verl/pull/8947) | 12-04 | NPU 为主 / 1 / wucong25 | 2 | 控制面×1（`vllm/setup`）；工具轮数×1（`sgl`） | 不稳定 | 2 |
+| [#9078](https://github.com/verl-project/verl/pull/9078) | 12-07 | GPU 专属 / 0（本人） / wuxibin89 | 1 | 控制面×1（`e2e_sft_llm/setup`） | 基础设施 | 1 |
+| [#9089](https://github.com/verl-project/verl/pull/9089) | 12-08 | 其余 / 1 / wuxibin89 | 1 | ray stop×1（`e2e_ppo_trainer_megatron-moe-expert-parallel`） | 基础设施 | 0 |
+| [#9106](https://github.com/verl-project/verl/pull/9106) | 12-08 | 其余 / 0（本人） / wuxibin89 | 1 | 控制面×1（`gpu_unit_tests/cleanup`） | 基础设施 | 0 |
+| [#9110](https://github.com/verl-project/verl/pull/9110) | 12-08 | NPU 为主 / 0（本人） / wuxibin89 | 2 | ray stop×1（`e2e_ppo_trainer_megatron-deepseek`）；失联×1（`e2e_ppo_trainer_megatron-qwen3`） | 基础设施 | 0 |
+| [#8899](https://github.com/verl-project/verl/pull/8899) | 12-09 | 其余 / 0 / wuxibin89 | 2 | 控制面×2（`gpu_unit_tests/setup`、`megatron_sglang/setup`） | 基础设施 | 0 |
+| [#8940](https://github.com/verl-project/verl/pull/8940) | 12-11 | 顺带触及 NPU / 1 / wuxibin89 | 3 | ray stop×1（`e2e_ppo_trainer_megatron-deepseek`）；控制面×2（`gpu_unit_tests/cleanup`、`vllm/cleanup`） | 基础设施 | 3 |
+| [#9153](https://github.com/verl-project/verl/pull/9153) | 12-13 | NPU 为主 / 1 / wucong25 | 2 | 控制面×1（`e2e_sft_vlm/setup`）；失联×1（`gpu_unit_tests`） | 基础设施 | 2 |
+| [#9197](https://github.com/verl-project/verl/pull/9197) | 12-14 | 其余 / 1 / wuxibin89 | 1 | 多模态轮数×1（`vllm`） | 不稳定 | 1 |
+| [#9237](https://github.com/verl-project/verl/pull/9237) | 12-15 | 其余 / 1 / wuxibin89 | 1 | 端口×1（`e2e_ppo_trainer_megatron-qwen3`） | 不稳定 | 0 |
+| [#9243](https://github.com/verl-project/verl/pull/9243) | 12-15 | NPU 为主 / 1 / wucong25 | 1 | 多模态轮数×1（`vllm`） | 不稳定 | 1 |
+| [#9229](https://github.com/verl-project/verl/pull/9229) | 12-17 | 其余 / 1 / wuxibin89 | 5 | image_pad×5（`fsdp-qwen3_5-2b`（sgl）、`fsdp-qwen3_5-2b`（vllm）、`e2e_ppo_trainer_veomni_vllm`、`sgl`、`vllm`） | **自身** | 0 |
+| [#9254](https://github.com/verl-project/verl/pull/9254) | 12-17 | NPU 为主 / 1 / wucong25 | 4 | 端口×2（`e2e_ppo_trainer_megatron-qwen3`、`reward_model_vllm`）；多模态轮数×1（`sgl`）；控制面×1（`model/cleanup`） | 不稳定 | 3 |
+| [#9326](https://github.com/verl-project/verl/pull/9326) | 12-17 | 其余 / 0 / wuxibin89 | 2 | 时序×1（`sgl_checkpoint_engine`）；logprob×1（`vllm`） | 不稳定 | 0 |
+| [#9390](https://github.com/verl-project/verl/pull/9390) | 12-21 | 其余 / 0（本人） / wuxibin89 | 1 | ray stop×1（`e2e_ppo_trainer_megatron-deepseek`） | 基础设施 | 0 |
+| [#8201](https://github.com/verl-project/verl/pull/8201) | 12-23 | 其余 / 1 / wuxibin89 | 1 | 控制面×1（`megatron_sglang/cleanup`） | 基础设施 | 0 |
+| [#9419](https://github.com/verl-project/verl/pull/9419) | 12-23 | 其余 / 1 / wuxibin89 | 4 | 端口×1（`gpu_unit_tests`）；ray stop×1（`e2e_ppo_trainer_megatron-deepseek`）；ROCm×1（`e2e_ppo_trainer_megatron-moe-expert-parallel_rocm`）；控制面×1（`model/cleanup`） | 基础设施 + 不稳定 + 未定位 | 0 |
+| [#9467](https://github.com/verl-project/verl/pull/9467) | 12-23 | NPU 为主 / 0（本人） / wuxibin89 | 3 | 端口×1（`reward_model_sglang`）；控制面×1（`megatron_sglang_2/cleanup`）；logprob×1（`vllm`） | 不稳定 | 0 |
+| [#9338](https://github.com/verl-project/verl/pull/9338) | 12-23 | NPU 为主 / 1 / wuxibin89 | 1 | ray stop×1（`e2e_ppo_trainer_megatron-moe-expert-parallel`） | 基础设施 | 1 |
