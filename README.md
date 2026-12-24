@@ -16,7 +16,8 @@
 | --- | --- |
 | 总体判断：差距主要在哪里、什么最严重 | [主报告 1.1 总体判断](verl-npu-gpu-gap-report.md#11-总体判断) |
 | 全部差距一览（✓ 做得好 / △ 未充分发挥作用 / ✗ 缺失） | [主报告 1.2 差距概览](verl-npu-gpu-gap-report.md#12-差距概览) |
-| 各维度差距与关键数据汇总表 | [主报告 3.12 差距汇总](verl-npu-gpu-gap-report.md#312-差距汇总含关键数据) |
+| 仓库有没有用 AI 提升看护效率，NPU 与 GPU 在 AI 能力上的差距 | [主报告 3.12 AI 能力在看护中的使用](verl-npu-gpu-gap-report.md#312-ai-能力在看护中的使用)、[notes/ai-capabilities.md 1](notes/ai-capabilities.md#1-结论) |
+| 各维度差距与关键数据汇总表 | [主报告 3.13 差距汇总](verl-npu-gpu-gap-report.md#313-差距汇总含关键数据) |
 | NPU 做得更好的地方、机制上领先的地方 | [主报告 5](verl-npu-gpu-gap-report.md#5-npu-做得更好的地方以及机制上领先的地方) |
 | 差距是在缩小还是扩大 | [主报告 1.3 趋势](verl-npu-gpu-gap-report.md#13-趋势)、[4 历史趋势](verl-npu-gpu-gap-report.md#4-历史趋势) |
 | 两侧看护机制的分层对比 | [补充报告 1.1 看护机制概览](verl-guardianship-and-failures.md#11-看护机制概览) |
@@ -47,6 +48,10 @@
 | PR 阶段的用例数量：逐对工作流的测试函数和端到端执行项 | [notes/pr-pipeline.md 4.4](notes/pr-pipeline.md#44-用例数量)；摘要见 [主报告 3.4](verl-npu-gpu-gap-report.md#34-pr-流水线) |
 | 场景类型与基座模型的对应关系、基座模型系列覆盖 | [notes/pr-pipeline.md 4.5](notes/pr-pipeline.md#45-场景类型与基座模型的对应关系)、[4.6](notes/pr-pipeline.md#46-基座模型覆盖) |
 | 按实际效果分维度对比两侧的测试看护（汇总表和展开表） | [notes/pr-pipeline.md 4.7](notes/pr-pipeline.md#47-按实际效果的分维度对比)；摘要见 [主报告 3.4](verl-npu-gpu-gap-report.md#34-pr-流水线) |
+| 哪些工作流调用大模型，实际运行效果如何（文档质量评审、文档自动翻译） | [notes/ai-capabilities.md 3](notes/ai-capabilities.md#3-仓库里调用大模型的环节) |
+| agent 目录和面向编码代理的配置里有没有 NPU 的内容 | [notes/ai-capabilities.md 4](notes/ai-capabilities.md#4-面向编码代理的配置) |
+| PR 上有哪些 AI 评审机器人，对 NPU 相关 PR 的覆盖情况 | [notes/ai-capabilities.md 5](notes/ai-capabilities.md#5-仓库之外的评审机器人) |
+| 不用大模型的规则类自动化对照（环境信息、诊断、测试选择） | [notes/ai-capabilities.md 7](notes/ai-capabilities.md#7-规则类自动化对照) |
 | PR 上典型执行哪些测试任务 | [notes/tests.md 2.5](notes/tests.md#25-典型-pr-上执行的任务) |
 | NPU 的 `precision-test-npu.yml` 怎么路由、覆盖率推荐怎么选工作流、与 `pr_paths.json` 是否重复 | [notes/pr-pipeline.md 2.5](notes/pr-pipeline.md#25-precision-test-npuyml-的执行细节与降级路径)、[2.6](notes/pr-pipeline.md#26-覆盖率推荐的实际效果与局限)、[补充报告 7](verl-guardianship-and-failures.md#7-每日覆盖率采集任务) |
 | PR Checks 里的 “89/102” 是 workflow 还是 job 维度、`workflow_call` 怎么显示 | [notes/pr-pipeline.md 7.1](notes/pr-pipeline.md#71-pr-checks-的维度workflow-runjob-与-check-run) |
@@ -97,6 +102,7 @@
 | [deps.md](notes/deps.md) | 依赖管理对照、按月提交数、dependabot 情况、为什么 NPU 依赖没有写进 requirements / pyproject | 主报告 [3.2](verl-npu-gpu-gap-report.md#32-依赖管理) |
 | [deps-examples.md](notes/deps-examples.md) | 依赖管理的具体实例、SGLang 升级的时间线、nightly 镜像的更新机制、镜像构建长期失败的原因、GPU 改动依赖文件时 NPU 侧的反应 | 主报告 [3.2](verl-npu-gpu-gap-report.md#32-依赖管理)；补充报告 [6.5](verl-guardianship-and-failures.md#65-镜像构建)、[8](verl-guardianship-and-failures.md#8-gpu-侧改动依赖文件时npu-侧能否提前发现) |
 | [pr-pipeline.md](notes/pr-pipeline.md) | 62 个工作流的建档表、成对工作流的逐项差异、每个 PR 工作流的作用、用例数量、场景类型与基座模型的对应关系、按实际效果的分维度对比、PR 路由与覆盖率推荐的实际效果、PR Checks 维度、执行效率与刷量对比 | 主报告 [3.4](verl-npu-gpu-gap-report.md#34-pr-流水线) |
+| [ai-capabilities.md](notes/ai-capabilities.md) | 仓库里调用大模型的环节及其运行情况、面向编码代理的配置、评审机器人的覆盖、规则类自动化对照、AI 能力上 NPU 与 GPU 的差距 | 主报告 [3.12](verl-npu-gpu-gap-report.md#312-ai-能力在看护中的使用) |
 | [nightly.md](notes/nightly.md) | 定时工作流的运行历史、job 级失败位置、回归判定机制、每日覆盖率采集任务、GPU 合入后测试与 NPU 对应工作流的对照 | 主报告 [3.5](verl-npu-gpu-gap-report.md#35-nightly-流水线与稳定性)；补充报告 [5.2](verl-guardianship-and-failures.md#52-npu-定时任务)、[7](verl-guardianship-and-failures.md#7-每日覆盖率采集任务) |
 | [tests.md](notes/tests.md) | 测试文件清单、各 CI 入口的测试集合、典型 PR 上执行的任务、NPU 分支统计 | 主报告 [3.6](verl-npu-gpu-gap-report.md#36-测试覆盖范围) |
 | [models.md](notes/models.md) | 后端、引擎、算法、模型和功能的逐项对照，平台抽象层对比 | 主报告 [3.7](verl-npu-gpu-gap-report.md#37-模型算法后端与功能支持) |
@@ -108,7 +114,7 @@
 
 ## 说明
 
-- 结论来自对仓库、提交历史和 GitHub 运行记录的只读分析，没有在真实硬件上运行测试。数据截至 2026-12-22，PR 路由运行的统计和 12 月带失败 NPU job 和 GPU job 合入 PR 的分类到 2026-12-23 至 12-24；PR 阶段各工作流的作用、用例数量和模型覆盖统计到 2026-12-24；镜像构建、recipe 实际覆盖、覆盖率推荐效果等部分在 2026-12-23 至 12-24 补充核实；verl-recipe 的逐个说明基于该仓库 2026-12-17 的提交 `fa64d1c`。
+- 结论来自对仓库、提交历史和 GitHub 运行记录的只读分析，没有在真实硬件上运行测试。数据截至 2026-12-22，PR 路由运行的统计和 12 月带失败 NPU job 和 GPU job 合入 PR 的分类到 2026-12-23 至 12-24；PR 阶段各工作流的作用、用例数量和模型覆盖统计到 2026-12-24；AI 能力的统计到 2026-12-24；镜像构建、recipe 实际覆盖、覆盖率推荐效果等部分在 2026-12-23 至 12-24 补充核实；verl-recipe 的逐个说明基于该仓库 2026-12-17 的提交 `fa64d1c`。
 - 两份报告的快照不同：主报告基于 main 分支提交 `45a81b6e`（v0.10.0）；补充报告基于 main 分支提交 `4323e8ec`，统计窗口是 2026-11-23 至 2026-12-22。
 - 证据标注：主报告用〔推断〕〔未能核实〕，含义见主报告第 2 章；补充报告和笔记用 ✓/△/✗ 以及 [已核实] / [推断] / [未能核实]。
 - 笔记中的 `repos/`、`data/`、`scripts/` 指向调研时使用的本地目录（上游仓库的克隆、原始数据、统计脚本），这些内容没有收录。

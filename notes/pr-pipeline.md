@@ -183,7 +183,7 @@ ascend_workflow_selection={"base_sha":"fd999d4a...","head_sha":"957b85c8...","ba
 
 ## 3. 工作流建档表
 
-目录下有 61 个工作流文件，另有一个 `README.md`。超时一栏中“60/150”表示普通模式 60 分钟、覆盖率模式 150 分钟。
+目录下有 61 个工作流文件，另有一个 `README.md`。其中 `doc-review.yml` 和 `schedule_doc_translate_ascend.yaml` 调用大模型，它们的运行情况见 `notes/ai-capabilities.md` 第 3 章。超时一栏中“60/150”表示普通模式 60 分钟、覆盖率模式 150 分钟。
 
 | 文件 | 触发方式 | 运行环境 | 作业数 | 超时（分钟） | continue-on-error | 有仓库属主门槛 |
 |---|---|---|---|---|---|---|
