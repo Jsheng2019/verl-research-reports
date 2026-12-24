@@ -67,6 +67,7 @@
 | 模型、算法、训练后端、推理引擎和功能支持的逐项对照 | [主报告 3.7](verl-npu-gpu-gap-report.md#37-模型算法后端与功能支持)；证据 [notes/models.md](notes/models.md) |
 | 能力上的硬缺口（低精度、RL 中的 LoRA、TRT-LLM、TorchTitan 等） | [主报告 1.2 表 1](verl-npu-gpu-gap-report.md#12-差距概览)、[3.7](verl-npu-gpu-gap-report.md#37-模型算法后端与功能支持) |
 | recipe 对照，以及按实际内容的覆盖范围（GPU 有 NPU 无、NPU 有 GPU 无） | [主报告 3.8](verl-npu-gpu-gap-report.md#38-recipe)；证据 [notes/recipes-docs.md 1](notes/recipes-docs.md#1-recipe-对比)、[1.9 实际覆盖范围](notes/recipes-docs.md#19-实际覆盖范围) |
+| verl-recipe 里的 39 个 recipe 各自做什么、怎样运行、哪些面向昇腾 | [notes/verl-recipe-catalog.md](notes/verl-recipe-catalog.md)；先看 [2 按用途归类](notes/verl-recipe-catalog.md#2-按用途归类) 和 [4 昇腾支持情况](notes/verl-recipe-catalog.md#4-昇腾支持情况) |
 | 文档和 release notes 中只提 GPU、不提 NPU 的地方 | [主报告 3.9](verl-npu-gpu-gap-report.md#39-文档与-release-notes-中的提及差距)；逐项清单 [notes/recipes-docs.md 2](notes/recipes-docs.md#2-文档提及差距) |
 | PR 合入把关：有没有强制评审、会不会带着失败检查合入 | [主报告 3.10](verl-npu-gpu-gap-report.md#310-pr-合入把关)；证据 [notes/merge-governance.md](notes/merge-governance.md) |
 | 12 月带失败 NPU job 合入的 35 个 PR 逐项原因、归责与合入时间线 | [notes/merge-governance.md 8 和附录 B](notes/merge-governance.md#8-2026-年-12-月带失败-npu-job-合入的-pr-与失败原因) |
@@ -96,13 +97,14 @@
 | [tests.md](notes/tests.md) | 测试文件清单、各 CI 入口的测试集合、典型 PR 上执行的任务、NPU 分支统计 | 主报告 [3.6](verl-npu-gpu-gap-report.md#36-测试覆盖范围) |
 | [models.md](notes/models.md) | 后端、引擎、算法、模型和功能的逐项对照，平台抽象层对比 | 主报告 [3.7](verl-npu-gpu-gap-report.md#37-模型算法后端与功能支持) |
 | [recipes-docs.md](notes/recipes-docs.md) | 两个 recipe 仓库的对比、按实际内容的覆盖范围对照、文档提及差距的逐项清单 | 主报告 [3.8](verl-npu-gpu-gap-report.md#38-recipe)、[3.9](verl-npu-gpu-gap-report.md#39-文档与-release-notes-中的提及差距) |
+| [verl-recipe-catalog.md](notes/verl-recipe-catalog.md) | verl-recipe 的 39 个目录按用途归类，逐个说明用途、运行方式、verl 版本要求和昇腾支持证据 | 主报告 [3.8](verl-npu-gpu-gap-report.md#38-recipe) |
 | [merge-governance.md](notes/merge-governance.md) | PR 合入情况对比、被标记的 PR 清单、12 月带失败 NPU job 和 GPU job 合入的 PR 分类、社区活跃度 | 主报告 [3.10](verl-npu-gpu-gap-report.md#310-pr-合入把关)、[3.11](verl-npu-gpu-gap-report.md#311-社区维护活跃度) |
 | [guardianship-gpu.md](notes/guardianship-gpu.md) | GPU 侧看护机制、覆盖范围和成功率的证据 | 补充报告 [2](verl-guardianship-and-failures.md#2-gpu-侧的看护机制)、[3](verl-guardianship-and-failures.md#3-gpu-为什么没有-nightly)、[4](verl-guardianship-and-failures.md#4-看护范围)、[5](verl-guardianship-and-failures.md#5-近一个月的成功率) |
 | [failures-npu.md](notes/failures-npu.md) | NPU 侧近一个月每次失败的运行记录和原因归类、基线检查明细、镜像构建失败的根因 | 补充报告 [6](verl-guardianship-and-failures.md#6-npu-侧近一个月的失败原因) |
 
 ## 说明
 
-- 结论来自对仓库、提交历史和 GitHub 运行记录的只读分析，没有在真实硬件上运行测试。数据截至 2026-12-22，PR 路由运行的统计和 12 月带失败 NPU job 和 GPU job 合入 PR 的分类到 2026-12-23 至 12-24；镜像构建、recipe 实际覆盖、覆盖率推荐效果等部分在 2026-12-23 至 12-24 补充核实。
+- 结论来自对仓库、提交历史和 GitHub 运行记录的只读分析，没有在真实硬件上运行测试。数据截至 2026-12-22，PR 路由运行的统计和 12 月带失败 NPU job 和 GPU job 合入 PR 的分类到 2026-12-23 至 12-24；镜像构建、recipe 实际覆盖、覆盖率推荐效果等部分在 2026-12-23 至 12-24 补充核实；verl-recipe 的逐个说明基于该仓库 2026-12-17 的提交 `fa64d1c`。
 - 两份报告的快照不同：主报告基于 main 分支提交 `45a81b6e`（v0.10.0）；补充报告基于 main 分支提交 `4323e8ec`，统计窗口是 2026-11-23 至 2026-12-22。
 - 证据标注：主报告用〔推断〕〔未能核实〕，含义见主报告第 2 章；补充报告和笔记用 ✓/△/✗ 以及 [已核实] / [推断] / [未能核实]。
 - 笔记中的 `repos/`、`data/`、`scripts/` 指向调研时使用的本地目录（上游仓库的克隆、原始数据、统计脚本），这些内容没有收录。

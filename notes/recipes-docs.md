@@ -175,6 +175,7 @@ NPU recipe 仓库的 PR 级单元测试覆盖面比 GPU recipe 仓库大，这�
 - `verl-recipe/dapo` 有 14 个文件名带 `npu` 的脚本，最后修改 2026-09-14；`verl-ascend-recipe/dapo` 的同名脚本停在 2026-05-20，并多了 `DeepSeek-V3/scripts/run_dapo_deepseekv3_671b_megatron_8k_npu.sh`（16 节点×16）和 `run_dapo_qwen3_vl_8b_fsdp2_npu.sh`。
 - `verl-ascend-recipe/retool` 是 2026-05-29 的拷贝：只有 `run_qwen2_7b_sft_npu.sh` 设了 `trainer.device=npu`，RL 脚本 `run_gpt_oss_ppo.sh` 用 sglang、没有昇腾配置。
 - 主仓 `examples/` 的算法示例大多用同一个脚本、`DEVICE=gpu|npu` 切换硬件：`grpo_trainer` 48 个脚本中 42 个带 `DEVICE`；ppo_trainer、gspo_trainer、cispo_trainer、dppo_trainer、gdpo_trainer、gmpo_trainer、gpg_trainer、remax_trainer、rloo_trainer、reinforce_plus_plus_trainer、sapo_trainer、mtp_trainer 的全部脚本带；`real_nvfp4` 的 2 个脚本不带。`examples/ascend_extras/` 另有 11 个昇腾专用脚本。
+- `verl-recipe` 的 39 个顶层目录各自的用途、运行方式和昇腾支持证据，见 [verl-recipe-catalog.md](verl-recipe-catalog.md)。该篇另外记录了两处部分证据：`reward_queue` 的 README 记录了 NPU 上的实验，`partial_rollout` 的入口代码能自动识别昇腾。
 
 **按能力对齐**
 

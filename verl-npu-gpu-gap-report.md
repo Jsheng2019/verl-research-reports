@@ -590,7 +590,7 @@ GPU 的 recipe 在 `verl-project/verl-recipe`，NPU 的 recipe 在 `verl-project
 
 GPU 有、NPU 没有的：TRT-LLM 与 Dynamo 集成、Tinker 兼容接口、Atropos/NeMo Gym/LangGraph 等环境框架、GUI grounding、视觉工具、终端 agent、生成式奖励模型、TorchTitan、NVFP4 QAT，以及 SPIN、SPPO、SPO、GVPO、FlowRL、FAPO、ECHO、Entropy、GKD、PRIME 等论文复现 recipe。NPU 有、GPU 没有的：FSDPTurbo 与 MindSpeed-MM 后端、MXFP8 与 INT8 低精度、True On-Policy、Router Replay、DPPO、OPD/MOPD、adaptive_spec、dapo_predictor、rollout_elastic、fault_recover，以及 DeepSeek-V4-Flash、GLM5.1、Kimi-K3、Qwen3.8-Flash-Next、Ascend 950 这些模型示例。两边都有但方式不同：异步训练的 NPU 启动脚本在 `verl-recipe`；低精度 GPU 是 FP8/NVFP4、NPU 是 MXFP8/INT8；Agent 侧 GPU 的生态接入更广，NPU 集中在 SWE 编码与 Triton 核生成。另外并非每个目录都是可运行的训练配方：`pd_disaggregation` 只有安装脚本和 patch，`small_for_large` 只有裁剪与评估脚本，`Kimi-K3` 是 patch、Ray 启动脚本与说明。
 
-依据是各 recipe 的 README 与启动脚本（`adv_estimator`、`strategy`、`rollout.name`、模型路径、数据、节点数），没有运行任何 recipe。明细见 `notes/recipes-docs.md` 第 1.9 节。
+依据是各 recipe 的 README 与启动脚本（`adv_estimator`、`strategy`、`rollout.name`、模型路径、数据、节点数），没有运行任何 recipe。明细见 `notes/recipes-docs.md` 第 1.9 节。verl-recipe 中每个 recipe 的用途、运行方式和昇腾支持证据见 `notes/verl-recipe-catalog.md`。
 
 ### 3.9 文档与 release notes 中的提及差距
 
